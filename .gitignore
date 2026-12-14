@@ -1,0 +1,47 @@
+# Dependencies and build output
+node_modules/
+dist/
+build/
+.vite/
+*.tsbuildinfo
+coverage/
+
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+
+# Logs and temp files
+*.log
+npm-debug.log*
+*.tmp
+.DS_Store
+Thumbs.db
+
+# Editors
+.vscode/
+.idea/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Big capture and result files (videos, photos, scans, trained models). These belong in storage, not in git.
+# The pipeline's own data/ folder is ignored in pipeline/.gitignore.
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.ply
+*.spz
+*.ksplat
+*.splat
+*.ckpt
+*.pt
+*.pth
+*.tar.gz
+*.vhdx
+
+# ...except the small synthetic test scan the viewer's "Try sample" button loads (made by pipeline/make-sample-splat.mjs)
+!poc/viewer/public/samples/sample-venue.splat

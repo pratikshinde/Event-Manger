@@ -1,0 +1,16 @@
+// Importing a type file registers it. To add a new kind of decor, add a file and import it here.
+// Stages
+import './types/stage';
+import './types/stages';
+// Balloons
+import './types/balloonArch';
+import './types/balloonGarland';
+import './types/balloonsMore';
+// Seating
+import './types/roundTable';
+import './types/chairRows';
+import './types/seatingMore';
+// Florals, lights and drapes, entrance
+import './types/florals';
+import './types/lightsDrapes';
+import './types/entrance';
