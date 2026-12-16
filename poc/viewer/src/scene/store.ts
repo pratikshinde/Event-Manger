@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { allDecor, defaultParams, getDecor } from '../decor/registry';
 import type { Entrance, SavedView, SceneDoc, SceneItem } from './schema';
-import { DEFAULT_ENTRANCE, camLive, canWalk, fpLive, pathClear, venueFrame } from '../editor/shared';
+import { DEFAULT_ENTRANCE, camLive, canWalk, floorY, fpLive, hallEntrance, pathClear, setVenueHall, venue, venueFrame } from '../editor/shared';
+import { mainDoorX, parseHall, stageRect, type HallSpec } from '../venue/hall';
 
 const STORAGE_KEY = 'venue3d-poc-scene-v1';
 const HISTORY_LIMIT = 100;
@@ -19,8 +20,8 @@ export interface Pose {
 }
 
 /** design = 3D or plan (editing); walk/seat/tour = preview modes a customer would use */
-export type ViewMode = '3d' | 'plan' | 'walk' | 'seat' | 'tour';
-export const isPreview = (m: ViewMode) => m === 'walk' || m === 'seat' || m === 'tour';
+export type ViewMode = '3d' | 'plan' | 'walk' | 'seat' | 'tour' | 'present';
+export const isPreview = (m: ViewMode) => m === 'walk' || m === 'seat' || m === 'tour' || m === 'present';
 
 /**
  * Which way to face when you land on a spot: toward the nearest stage (that is what guests look at). If you land on the
@@ -40,7 +41,12 @@ function facingFrom(pos: [number, number], items: SceneItem[]): number {
       tz = it.pos[1];
     }
   }
-  if (best === Infinity) {
+  const fixed = venue.hall && !venue.scanBounds ? stageRect(venue.hall) : null;
+  if (best === Infinity && fixed) {
+    tx = (fixed.minX + fixed.maxX) / 2;
+    tz = (fixed.minZ + fixed.maxZ) / 2;
+    if (floorY(pos[0], pos[1]) > 0) return Math.PI; // standing on it: look out over the hall
+  } else if (best === Infinity) {
     const f = venueFrame();
     tx = f.cx;
     tz = f.cz;
@@ -99,21 +105,46 @@ const DEFAULT_VIEWS: SavedView[] = [
   { id: 'v-over', name: 'Overview', pos: [24, 17, 32], target: [0, 0, 2] },
 ];
 
-function readSaved(): { items: SceneItem[]; views: SavedView[]; entrance: Entrance } {
+/** Starter views for a measured hall. */
+function hallViews(h: HallSpec): SavedView[] {
+  const { width: w, length: l, height } = h.size;
+  const door = mainDoorX(h) ?? 0;
+  const eye = Math.min(1.7, height - 0.3);
+  const views: SavedView[] = [
+    { id: 'h-door', name: 'At the main door', pos: [door, eye, l / 2 + 4], target: [door, eye, -l / 2] },
+    { id: 'h-in', name: 'Just inside', pos: [door, eye, l / 2 - 1.2], target: [0, 1.4, -l / 2] },
+    { id: 'h-corner', name: 'From the back corner', pos: [-w / 2 + 1, Math.min(2.8, height - 0.4), l / 2 - 1], target: [w / 6, 1, -l / 4] },
+  ];
+  const s = stageRect(h);
+  if (s) views.push({ id: 'h-stage', name: 'From the stage', pos: [(s.minX + s.maxX) / 2, s.height + eye, (s.minZ + s.maxZ) / 2], target: [(s.minX + s.maxX) / 2, 1.2, l / 2] });
+  const r = Math.max(w, l);
+  views.push({ id: 'h-over', name: 'Overview', pos: [0.6 * r, 0.7 * r, l / 2 + 0.5 * r], target: [0, 0, 0] });
+  return views;
+}
+
+const readHall = (input: unknown): HallSpec | null => {
+  if (!input) return null;
+  const r = parseHall(input);
+  return 'hall' in r ? r.hall : null;
+};
+
+function readSaved(): { items: SceneItem[]; views: SavedView[]; entrance: Entrance; hall: HallSpec | null } {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const doc = JSON.parse(raw) as SceneDoc;
+      const hall = readHall(doc.hall);
       return {
         items: sanitize(doc.items).items,
-        views: sanitizeViews(doc.views) ?? DEFAULT_VIEWS,
-        entrance: sanitizeEntrance(doc.entrance) ?? DEFAULT_ENTRANCE,
+        views: sanitizeViews(doc.views) ?? (hall ? hallViews(hall) : DEFAULT_VIEWS),
+        entrance: sanitizeEntrance(doc.entrance) ?? (hall ? hallEntrance(hall) : DEFAULT_ENTRANCE),
+        hall,
       };
     }
   } catch {
     /* fall through to defaults */
   }
-  return { items: [], views: DEFAULT_VIEWS, entrance: DEFAULT_ENTRANCE };
+  return { items: [], views: DEFAULT_VIEWS, entrance: DEFAULT_ENTRANCE, hall: null };
 }
 
 /** The 3D design camera: elevated, front-left of the venue. */
@@ -159,6 +190,8 @@ export interface EditorState {
   viewReq: { n: number; pose: Pose; dur: number } | null;
   views: SavedView[];
   entrance: Entrance;
+  /** hall built from measurements, or null for the placeholder building */
+  hall: HallSpec | null;
   gizmo: 'translate' | 'rotate';
   snap: number;
   showPerson: boolean;
@@ -177,6 +210,8 @@ export interface EditorState {
   undo: () => void;
   redo: () => void;
   clear: () => void;
+  /** replace everything with a generated design, as one step that Undo reverses */
+  applyDesign: (items: SceneItem[]) => void;
   load: (doc: unknown) => number;
   toDoc: () => SceneDoc;
 
@@ -197,6 +232,9 @@ export interface EditorState {
   removeView: (id: string) => void;
   moveView: (id: string, dir: -1 | 1) => void;
   setEntrance: (e: Entrance) => void;
+  setHall: (hall: HallSpec | null) => void;
+  /** which compass direction the hall faces; keeps the design, views and entrance as they are */
+  setBearing: (degrees: number) => void;
 
   setGizmo: (g: 'translate' | 'rotate') => void;
   setSnap: (s: number) => void;
@@ -204,6 +242,7 @@ export interface EditorState {
 }
 
 const saved = readSaved();
+setVenueHall(saved.hall);
 
 export const useEditor = create<EditorState>((set, get) => {
   // Every change goes through commit(): it records history so undo/redo always works.
@@ -235,6 +274,7 @@ export const useEditor = create<EditorState>((set, get) => {
     viewReq: null,
     views: saved.views,
     entrance: saved.entrance,
+    hall: saved.hall,
     gizmo: 'translate',
     snap: 0.25,
     showPerson: true,
@@ -322,9 +362,18 @@ export const useEditor = create<EditorState>((set, get) => {
       set({ selectedId: null });
     },
 
+    applyDesign: (next) => {
+      commit(sanitize(next).items);
+      set({ selectedId: null, armedTypeId: null, spotPick: false, viewMode: '3d' });
+      get().flyTo(homePose(), { clearWalls: true });
+    },
+
     load: (doc) => {
       const d = doc as SceneDoc | undefined;
       const { items, dropped } = sanitize(d?.items);
+      // A design belongs to the venue it was saved in.
+      const hall = readHall(d?.hall);
+      get().setHall(hall);
       commit(items);
       const views = sanitizeViews(d?.views);
       const entrance = sanitizeEntrance(d?.entrance);
@@ -332,7 +381,10 @@ export const useEditor = create<EditorState>((set, get) => {
       return dropped;
     },
 
-    toDoc: () => ({ schemaVersion: 1, units: 'm', items: get().items, views: get().views, entrance: get().entrance }),
+    toDoc: () => {
+      const { items, views, entrance, hall } = get();
+      return { schemaVersion: 1, units: 'm', items, views, entrance, ...(hall ? { hall } : {}) };
+    },
 
     setViewMode: (m) => {
       const prev = get().viewMode;
@@ -343,7 +395,7 @@ export const useEditor = create<EditorState>((set, get) => {
         set({ viewMode: 'tour', armedTypeId: null, selectedId: null, spotPick: false, hoverSeat: null });
         return;
       }
-      set({ viewMode: m, hoverSeat: null });
+      set({ viewMode: m, hoverSeat: null, ...(m === 'present' ? { armedTypeId: null, selectedId: null, spotPick: false } : {}) });
       if (m === '3d' && isPreview(prev)) get().flyTo(homePose());
     },
     setPlanFocus: (planFocus) => set({ planFocus }),
@@ -377,13 +429,15 @@ export const useEditor = create<EditorState>((set, get) => {
         selectedId: null,
         spotPick: false,
         hoverSeat: null,
-        fp: nextFp([from.x, EYE_STANDING, from.z], from.yaw, false),
+        fp: nextFp([from.x, floorY(from.x, from.z) + EYE_STANDING, from.z], from.yaw, false),
       });
     },
 
     sitAt: (pos, seatYaw) => {
       // Face the nearest stage if there is one (a guest looks at the stage), otherwise the way the chair faces.
       let yaw = seatYaw;
+      const fixed = venue.hall && !venue.scanBounds ? stageRect(venue.hall) : null;
+      if (fixed && !floorY(pos[0], pos[1])) yaw = Math.atan2(-((fixed.minX + fixed.maxX) / 2 - pos[0]), -((fixed.minZ + fixed.maxZ) / 2 - pos[1]));
       let best = Infinity;
       for (const it of get().items) {
         if (getDecor(it.typeId)?.category !== 'Stages') continue;
@@ -399,7 +453,7 @@ export const useEditor = create<EditorState>((set, get) => {
         selectedId: null,
         spotPick: false,
         hoverSeat: null,
-        fp: nextFp([pos[0], EYE_SEATED, pos[1]], yaw, true),
+        fp: nextFp([pos[0], floorY(pos[0], pos[1]) + EYE_SEATED, pos[1]], yaw, true),
       });
     },
 
@@ -416,7 +470,7 @@ export const useEditor = create<EditorState>((set, get) => {
         selectedId: null,
         spotPick: false,
         hoverSeat: null,
-        fp: nextFp([pos[0], EYE_STANDING, pos[1]], walking ? fpLive.yaw : facingFrom(pos, st.items), false),
+        fp: nextFp([pos[0], floorY(pos[0], pos[1]) + EYE_STANDING, pos[1]], walking ? fpLive.yaw : facingFrom(pos, st.items), false),
       });
       return true;
     },
@@ -441,6 +495,26 @@ export const useEditor = create<EditorState>((set, get) => {
       set({ views: v });
     },
     setEntrance: (entrance) => set({ entrance }),
+    setHall: (hall) => {
+      if (!hall && !get().hall) return;
+      setVenueHall(hall); // before set(), so everything that re-renders already sees the new geometry
+      set({
+        hall,
+        views: hall ? hallViews(hall) : DEFAULT_VIEWS,
+        entrance: hall ? hallEntrance(hall) : DEFAULT_ENTRANCE,
+        selectedId: null,
+        viewMode: get().viewMode === 'plan' ? 'plan' : '3d',
+      });
+      if (get().viewMode === '3d') get().flyTo(homePose(), { dur: 0.01 });
+    },
+
+    setBearing: (bearing) => {
+      const h = get().hall;
+      if (!h) return;
+      const hall = { ...h, bearing };
+      setVenueHall(hall);
+      set({ hall });
+    },
 
     setGizmo: (gizmo) => set({ gizmo }),
     setSnap: (snap) => set({ snap }),
@@ -449,11 +523,11 @@ export const useEditor = create<EditorState>((set, get) => {
 });
 
 // Autosave to the browser so a refresh never loses work (the real product saves to the server).
-let prev = { items: useEditor.getState().items, views: useEditor.getState().views, entrance: useEditor.getState().entrance };
+let prev = { items: useEditor.getState().items, views: useEditor.getState().views, entrance: useEditor.getState().entrance, hall: useEditor.getState().hall };
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 useEditor.subscribe((s) => {
-  if (s.items === prev.items && s.views === prev.views && s.entrance === prev.entrance) return;
-  prev = { items: s.items, views: s.views, entrance: s.entrance };
+  if (s.items === prev.items && s.views === prev.views && s.entrance === prev.entrance && s.hall === prev.hall) return;
+  prev = { items: s.items, views: s.views, entrance: s.entrance, hall: s.hall };
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     try {

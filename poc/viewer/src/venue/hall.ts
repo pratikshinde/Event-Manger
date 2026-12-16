@@ -1,0 +1,155 @@
+// A venue built from measurements: the same data as docs/sample-venue-pack/venue.json.
+//
+// Measurement convention: stand inside and face a wall, `fromLeft` is measured from that wall's left corner.
+// Pillars and the stage use plan coordinates: x from the left wall, y from the entrance wall.
+// In the 3D world the hall is centred on the origin, floor at y = 0, entrance wall at +Z, stage wall at -Z.
+
+export const WALL_NAMES = ['entrance', 'stage', 'left', 'right'] as const;
+export type WallName = (typeof WALL_NAMES)[number];
+export const WALL_T = 0.3;
+
+export interface Opening {
+  type: 'door' | 'window';
+  name: string;
+  fromLeft: number;
+  width: number;
+  height: number;
+  /** bottom of a window above the floor; 0 for doors */
+  sill: number;
+}
+
+export interface HallSpec {
+  name: string;
+  size: { width: number; length: number; height: number };
+  /** compass direction, degrees from north, faced when standing at the main door looking in; see compass.ts */
+  bearing?: number;
+  walls: Record<WallName, Opening[]>;
+  pillars: { x: number; y: number; size: number }[];
+  stage: { x: number; y: number; width: number; depth: number; height: number } | null;
+  services: { name: string; wall: WallName; fromLeft: number }[];
+  rules: string[];
+}
+
+export type V2 = [number, number];
+
+export const wallLength = (h: HallSpec, w: WallName) => (w === 'entrance' || w === 'stage' ? h.size.width : h.size.length);
+
+/** For each wall: its left corner (seen from inside), the direction to the right, and the direction out of the hall. */
+export function wallFrame(h: HallSpec, w: WallName): { origin: V2; dir: V2; out: V2 } {
+  const x = h.size.width / 2;
+  const z = h.size.length / 2;
+  if (w === 'entrance') return { origin: [x, z], dir: [-1, 0], out: [0, 1] };
+  if (w === 'stage') return { origin: [-x, -z], dir: [1, 0], out: [0, -1] };
+  if (w === 'left') return { origin: [-x, z], dir: [0, -1], out: [-1, 0] };
+  return { origin: [x, -z], dir: [0, 1], out: [1, 0] };
+}
+
+/** World [x, z] of the point `along` metres from a wall's left corner, pushed `out` metres outwards. */
+export function onWall(h: HallSpec, w: WallName, along: number, out = 0): V2 {
+  const f = wallFrame(h, w);
+  return [f.origin[0] + f.dir[0] * along + f.out[0] * out, f.origin[1] + f.dir[1] * along + f.out[1] * out];
+}
+
+export const planToWorld = (h: HallSpec, x: number, y: number): V2 => [x - h.size.width / 2, h.size.length / 2 - y];
+
+/** World rectangle of the fixed stage. */
+export function stageRect(h: HallSpec) {
+  const s = h.stage;
+  if (!s) return null;
+  const [minX, maxZ] = planToWorld(h, s.x, s.y);
+  return { minX, maxX: minX + s.width, minZ: maxZ - s.depth, maxZ, height: s.height };
+}
+
+/** Centre of the main door (the widest door in the entrance wall), as world x. */
+export function mainDoorX(h: HallSpec): number | null {
+  const doors = h.walls.entrance.filter((o) => o.type === 'door').sort((a, b) => b.width - a.width);
+  return doors.length ? onWall(h, 'entrance', doors[0].fromLeft + doors[0].width / 2)[0] : null;
+}
+
+type Result = { hall: HallSpec } | { error: string };
+
+/** Read and check venue data from a file or the form. Returns a message a manager can act on when it is wrong. */
+export function parseHall(input: unknown): Result {
+  const d = input as any;
+  if (!d || typeof d !== 'object' || !d.size) return { error: 'This is not a venue file: it has no hall size.' };
+  const problems: string[] = [];
+  const num = (v: unknown, label: string, min: number, max: number) => {
+    const n = typeof v === 'string' && v.trim() === '' ? NaN : Number(v);
+    if (v === null || v === undefined || !Number.isFinite(n) || n < min || n > max) {
+      problems.push(`${label} must be between ${min} and ${max} m.`);
+      return min;
+    }
+    return n;
+  };
+
+  const size = {
+    width: num(d.size.width, 'Hall width', 3, 80),
+    length: num(d.size.length, 'Hall length', 3, 80),
+    height: num(d.size.height, 'Ceiling height', 2.2, 15),
+  };
+  if (problems.length) return { error: problems.join(' ') };
+
+  const hall: HallSpec = {
+    name: String(d.name || 'My hall').slice(0, 60),
+    size,
+    walls: { entrance: [], stage: [], left: [], right: [] },
+    pillars: [],
+    stage: null,
+    services: [],
+    rules: Array.isArray(d.rules) ? d.rules.map(String).slice(0, 20) : [],
+  };
+  if (Number.isFinite(Number(d.bearing))) hall.bearing = ((Number(d.bearing) % 360) + 360) % 360;
+
+  for (const w of WALL_NAMES) {
+    const len = wallLength(hall, w);
+    const list: any[] = Array.isArray(d.walls?.[w]) ? d.walls[w] : [];
+    for (const [i, o] of list.entries()) {
+      const type = o?.type === 'window' ? 'window' : 'door';
+      const name = String(o?.name || `${type === 'door' ? 'Door' : 'Window'} ${i + 1}`).slice(0, 40);
+      const label = `${name} (${w} wall)`;
+      const before = problems.length;
+      const fromLeft = num(o?.fromLeft, `${label}: distance from left`, 0, len);
+      const width = num(o?.width, `${label}: width`, 0.2, len);
+      const sill = type === 'window' ? num(o?.sill ?? 0, `${label}: sill height`, 0, size.height) : 0;
+      const height = num(o?.height, `${label}: height`, 0.2, size.height);
+      if (problems.length > before) continue;
+      if (fromLeft + width > len + 1e-6) problems.push(`${label} does not fit: it ends ${(fromLeft + width).toFixed(2)} m along a ${len} m wall.`);
+      else if (sill + height > size.height + 1e-6) problems.push(`${label} is taller than the ceiling.`);
+      else hall.walls[w].push({ type, name, fromLeft, width, height, sill });
+    }
+    hall.walls[w].sort((a, b) => a.fromLeft - b.fromLeft);
+    hall.walls[w].forEach((o, i, all) => {
+      if (i && o.fromLeft < all[i - 1].fromLeft + all[i - 1].width - 1e-6) problems.push(`${all[i - 1].name} and ${o.name} overlap on the ${w} wall.`);
+    });
+  }
+
+  for (const [i, p] of (Array.isArray(d.pillars) ? (d.pillars as any[]) : []).entries()) {
+    const before = problems.length;
+    const x = num(p?.x, `Pillar ${i + 1}: from left wall`, 0, size.width);
+    const y = num(p?.y, `Pillar ${i + 1}: from entrance wall`, 0, size.length);
+    const s = num(p?.size ?? 0.5, `Pillar ${i + 1}: size`, 0.1, 3);
+    if (problems.length === before) hall.pillars.push({ x, y, size: s });
+  }
+
+  if (d.stage) {
+    const before = problems.length;
+    const s = {
+      x: num(d.stage.x, 'Stage: from left wall', 0, size.width),
+      y: num(d.stage.y, 'Stage: from entrance wall', 0, size.length),
+      width: num(d.stage.width, 'Stage width', 0.5, size.width),
+      depth: num(d.stage.depth, 'Stage depth', 0.5, size.length),
+      height: num(d.stage.height, 'Stage height', 0.05, 3),
+    };
+    if (problems.length === before) {
+      if (s.x + s.width > size.width + 1e-6 || s.y + s.depth > size.length + 1e-6) problems.push('The fixed stage does not fit inside the hall.');
+      else hall.stage = s;
+    }
+  }
+
+  for (const s of Array.isArray(d.services) ? (d.services as any[]) : []) {
+    const w = WALL_NAMES.find((n) => n === s?.wall);
+    if (w && Number.isFinite(Number(s.fromLeft))) hall.services.push({ name: String(s.name || 'Service').slice(0, 40), wall: w, fromLeft: Math.max(0, Math.min(wallLength(hall, w), Number(s.fromLeft))) });
+  }
+
+  return problems.length ? { error: problems.slice(0, 4).join(' ') } : { hall };
+}

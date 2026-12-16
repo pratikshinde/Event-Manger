@@ -15,7 +15,7 @@ TORCH_INDEX="${TORCH_INDEX:-https://download.pytorch.org/whl/cu128}"
 NERFSTUDIO_VERSION="${NERFSTUDIO_VERSION:-1.1.5}"
 GSPLAT_VERSION="${GSPLAT_VERSION:-1.5.3}"    # Nerfstudio 1.1.5 pins 1.4.0; set empty to keep that
 COLMAP_TAG="${COLMAP_TAG:-}"                 # empty = newest release tag
-SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # the pipeline folder (on the Windows side, /mnt/d/...)
+SRC_DIR="${SRC_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"   # the pipeline folder (Windows side, /mnt/d/...); run.ps1 passes it in because it runs a copy from /tmp
 
 export DEBIAN_FRONTEND=noninteractive
 DONE=/opt/pipeline/.done
@@ -34,6 +34,13 @@ base_packages() {
     libsqlite3-dev libcgal-dev libceres-dev libcurl4-openssl-dev libssl-dev libopenblas-dev \
     libgl1 libglib2.0-0
   mkdir -p /usr/include/opencv4   # Ubuntu's openimageio CMake config insists this folder exists
+}
+
+gl_packages() {
+  # COLMAP's build files look for OpenGL headers even when the GUI is off (found out the hard way on 4.2.1).
+  # SiftGPU and colmap_feature also link GLEW::GLEW, and without libglew-dev CMake stops at generate time with
+  # "GLEW_INCLUDE_DIRS-NOTFOUND" (found out on 4.2.1, 2026-12-16).
+  apt-get install -y --no-install-recommends libgl-dev libglx-dev libopengl-dev libegl-dev libglew-dev
 }
 
 cuda_toolkit() {
@@ -57,8 +64,11 @@ colmap_build() {
   cmake -S /opt/colmap-src -B /opt/colmap-src/build -GNinja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local \
     -DCMAKE_CUDA_ARCHITECTURES="$ARCH" -DCUDA_ENABLED=ON \
-    -DGUI_ENABLED=OFF -DOPENGL_ENABLED=OFF -DTESTS_ENABLED=OFF
-  ninja -C /opt/colmap-src/build -j8 install
+    -DGUI_ENABLED=OFF -DOPENGL_ENABLED=OFF -DTESTS_ENABLED=OFF \
+    -DONNX_ENABLED=OFF -DMVS_ENABLED=OFF
+  # WSL gets half the PC's RAM by default (7.8 GB here) and the heavy C++ files take 1 to 1.8 GB each: -j6 was
+  # killed by the kernel's out-of-memory handler on 2026-12-16. ccache keeps finished files, so a retry is cheap.
+  ninja -C /opt/colmap-src/build -j3 install
   colmap help | head -3
   echo "$tag" > /opt/pipeline/colmap-version
   rm -rf /opt/colmap-src
@@ -82,6 +92,10 @@ export TORCH_CUDA_ARCH_LIST=12.0
 export TORCH_EXTENSIONS_DIR=/opt/torch_extensions
 export MAX_JOBS=4
 export PYTHONUNBUFFERED=1
+# PyTorch 2.6+ refuses to load checkpoints that contain numpy values, which includes Nerfstudio's own (ns-export fails
+# with "Weights only load failed"). These are checkpoints this machine just trained, so loading them in full is safe.
+# Never point this at checkpoints from someone else.
+export TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1
 EOF
 }
 
@@ -102,6 +116,7 @@ install_scripts() {
 mkdir -p /opt/pipeline
 once base_packages base_packages
 once cuda_toolkit cuda_toolkit
+once gl_packages gl_packages
 once colmap colmap_build
 once python_stack python_stack
 write_env

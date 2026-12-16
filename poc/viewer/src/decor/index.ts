@@ -14,3 +14,5 @@ import './types/seatingMore';
 import './types/florals';
 import './types/lightsDrapes';
 import './types/entrance';
+// Indian wedding and function decor
+import './types/indian';

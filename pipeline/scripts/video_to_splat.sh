@@ -3,18 +3,20 @@
 #
 #   video-to-splat <video file | photo folder> [name]
 #
-# Paths are relative to the input folder (pipeline/data/in on the host). The result is <out folder>/<name>.ply,
+# Paths are relative to the input folder (pipeline/data/in on the host). The result to design in is
+# <out folder>/<name>.venue.splat (upright, floor at zero, estimated real size). The raw <name>.ply is kept too,
 # and every intermediate step is kept in <work folder>/<name>/ so a failed run can be resumed.
 #
 # Folders (environment variables; run.ps1 sets them, Docker uses the defaults):
 #   DATA_IN=/data/in   DATA_OUT=/data/out   WORK_ROOT=/data/work
 #
 # Settings (environment variables, all optional):
-#   FPS=2            frames per second to pull out of a video
+#   FPS=6            frames per second to pull out of a video
 #   MAX_FRAMES=300   if the video would give more frames than this, the rate is lowered
 #   WIDTH=1600       frames are shrunk to this width (smaller = less memory, faster)
 #   ITERS=15000      training steps (30000 is the Nerfstudio default; 15000 is good enough to judge a scan)
-#   MATCHER=sequential   "sequential" for video, "exhaustive" for unordered photos
+#   MATCHER=...          "exhaustive" (default up to 400 frames) or "sequential" (default above that)
+#   CAMERA_HEIGHT=1.5    how high the camera was held, in metres: sets the estimated real size (use the flying height for a drone)
 #   FORCE=1          redo every step even if its result already exists
 set -euo pipefail
 
@@ -28,7 +30,7 @@ DATA_OUT="${DATA_OUT:-/data/out}"
 WORK_ROOT="${WORK_ROOT:-/data/work}"
 IN_ARG="$1"
 NAME="${2:-$(basename "${IN_ARG%.*}")}"
-FPS="${FPS:-2}"
+FPS="${FPS:-6}"
 MAX_FRAMES="${MAX_FRAMES:-300}"
 WIDTH="${WIDTH:-1600}"
 ITERS="${ITERS:-15000}"
@@ -41,7 +43,6 @@ OUT="$DATA_OUT/$NAME.ply"
 mkdir -p "$W" "$DATA_OUT"
 exec > >(tee -a "$W/pipeline.log") 2>&1
 
-if [[ -d "$IN" ]]; then MATCHER="${MATCHER:-exhaustive}"; else MATCHER="${MATCHER:-sequential}"; fi
 step() { echo; echo "=== $(date +%H:%M:%S)  $* ==="; }
 need() { [[ "$FORCE" = "1" ]] || return 1; }   # true when a step must be redone even though its result exists
 
@@ -74,11 +75,34 @@ fi
 
 # ---------------------------------------------------------------- 2. camera positions (COLMAP)
 SPARSE="$W/sparse"
-best_model() { # the reconstruction that registered the most images
-  ls -S "$SPARSE"/*/images.bin 2>/dev/null | head -1 | xargs -r dirname
+# Exhaustive matching compares every frame with every other one. It is slower than "sequential" but it reconnects the
+# walk when the phone turns or passes a doorway: on the first test video it placed 121 frames instead of 87.
+if [[ -z "${MATCHER:-}" ]]; then
+  if (( $(ls "$IMG" | wc -l) <= 400 )); then MATCHER=exhaustive; else MATCHER=sequential; fi
+fi
+best_model() { # the reconstruction that registered the most images (0_chosen is only a copy made below)
+  ls -S "$SPARSE"/*/images.bin 2>/dev/null | grep -v "/0_chosen/" | head -1 | xargs -r dirname
+}
+count_images() { colmap model_analyzer --path "$1" 2>&1 | grep -oiE "Registered images: *[0-9]+" | grep -oE "[0-9]+$" | head -1 || true; }
+# COLMAP often returns several separate pieces. Pieces that share a few frames can be joined into one.
+merge_models() {
+  local base other log joined=0
+  base="$(best_model)"
+  [[ -n "$base" ]] || return 0
+  for other in "$SPARSE"/[0-9] "$SPARSE"/[0-9][0-9]; do
+    [[ -f "$other/images.bin" && "$other" != "$base" ]] || continue
+    rm -rf "$W/merge_tmp"; mkdir -p "$W/merge_tmp"
+    log="$(colmap model_merger --input_path1 "$base" --input_path2 "$other" --output_path "$W/merge_tmp" 2>&1 || true)"
+    if [[ "$log" == *"Merge succeeded"* ]] && (( $(count_images "$W/merge_tmp") > $(count_images "$base") )); then
+      rm -rf "$SPARSE/merged"; mv "$W/merge_tmp" "$SPARSE/merged"; base="$SPARSE/merged"; joined=1
+      echo "joined $(basename "$other"): now $(count_images "$base") frames"
+    fi
+  done
+  rm -rf "$W/merge_tmp"
+  if (( joined )); then colmap bundle_adjuster --input_path "$SPARSE/merged" --output_path "$SPARSE/merged"; fi
 }
 if need || [[ -z "$(best_model)" ]]; then
-  step "2/4 camera positions (COLMAP, GPU)"
+  step "2/4 camera positions (COLMAP, GPU, $MATCHER matching)"
   rm -rf "$SPARSE" "$W/database.db"; mkdir -p "$SPARSE"
   colmap feature_extractor --database_path "$W/database.db" --image_path "$IMG" \
     --ImageReader.single_camera 1 --ImageReader.camera_model OPENCV \
@@ -89,11 +113,18 @@ if need || [[ -z "$(best_model)" ]]; then
     colmap exhaustive_matcher --database_path "$W/database.db" --FeatureMatching.use_gpu 1
   fi
   colmap mapper --database_path "$W/database.db" --image_path "$IMG" --output_path "$SPARSE"
+  merge_models
 fi
 MODEL="$(best_model)"
 [[ -n "$MODEL" ]] || { echo "COLMAP could not build a camera model. The footage probably has too little overlap or too much blur."; exit 1; }
-registered=$(colmap model_analyzer --path "$MODEL" 2>&1 | grep -i "registered images" | grep -oE "[0-9]+" | head -1 || true)
-echo "COLMAP model: $MODEL  (registered images: ${registered:-unknown} of $(ls "$IMG" | wc -l))"
+# (COLMAP's log lines start with a date stamp, so take the number after "Registered images:", not the first number.)
+registered=$(count_images "$MODEL")
+total=$(ls "$IMG" | wc -l)
+echo "COLMAP model: $MODEL  (registered images: ${registered:-unknown} of $total)"
+if [[ -n "${registered:-}" ]] && (( registered * 10 < total * 6 )); then
+  echo "WARNING: COLMAP placed only $registered of $total frames. The scan will cover only part of the space and look broken."
+  echo "         Usual causes: low-resolution or heavily compressed video, fast turns, motion blur, plain walls. Film again with slower movement, and use the original file from the phone, not a forwarded copy."
+fi
 
 # Nerfstudio's colmap loader wants images/ and sparse/0 side by side.
 if [[ "$MODEL" != "$SPARSE/0" ]]; then rm -rf "$SPARSE/0_chosen"; cp -r "$MODEL" "$SPARSE/0_chosen"; REL="sparse/0_chosen"; else REL="sparse/0"; fi
@@ -116,7 +147,13 @@ if need || [[ ! -s "$OUT" ]]; then
   cp "$W/export/splat.ply" "$OUT"
 fi
 
+# ---------------------------------------------------------------- 5. make it ready to design in
+VENUE="$DATA_OUT/$NAME.venue.splat"
+step "upright, floor, size, clean-up"
+python "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/align_scan.py" \
+  --ply "$OUT" --model "$MODEL" --run "$(dirname "$CFG")" --out "$VENUE"
+
 step "done"
-ls -lh "$OUT"
-echo "Open the viewer's Venue tab, click \"Load scan...\" and pick this file (it is in pipeline/data/out)."
-echo "Then turn it upright, set the real size by measuring a door, and set the floor."
+ls -lh "$VENUE" "$OUT"
+echo "Open the viewer's Venue tab, click \"Load scan...\" and pick $NAME.venue.splat (in pipeline/data/out)."
+echo "It is already upright with the floor at zero. The size is an estimate: measure something of known length to correct it."

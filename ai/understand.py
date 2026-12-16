@@ -1,0 +1,148 @@
+"""Turn a manager's words into a design brief with a local language model (through Ollama).
+
+    python understand.py "Put the mandap on the west side"
+    python understand.py --eval          score the 20 sentences of docs/voice-test/answers.json
+
+The brief has the shape of poc/viewer/src/planner/brief.ts. The model only fills this form; it never places anything.
+"""
+import argparse
+import json
+import os
+import pathlib
+import sys
+import time
+import urllib.request
+
+HERE = pathlib.Path(__file__).resolve().parent
+URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11435")
+MODEL = os.environ.get("BRIEF_MODEL", "qwen3.5:9b")
+
+DIRECTIONS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"]
+
+
+def one_of(*values):
+    return {"type": "string", "enum": list(values)}
+
+
+def many_of(*values):
+    return {"type": "array", "items": one_of(*values)}
+
+
+def obj(properties):
+    return {"type": "object", "properties": properties, "additionalProperties": False}
+
+
+SCHEMA = obj({
+    "event": one_of("Wedding", "Reception", "Engagement", "Haldi", "Mehendi", "Sangeet", "Birthday", "Corporate"),
+    "guests": {"type": "integer"},
+    "hall": obj({"width": {"type": "number"}, "length": {"type": "number"}, "height": {"type": "number"}}),
+    "entrance": one_of(*DIRECTIONS),
+    "stage": obj({"type": one_of("none", "platform", "mandap", "royal", "jhoola", "sweetheart", "led", "round", "runway"), "wall": one_of(*DIRECTIONS), "facing": one_of(*DIRECTIONS)}),
+    "seating": one_of("rows", "round", "banquet", "floor", "standing"),
+    "theme": one_of("Rani pink & gold", "Maroon & ivory", "Haldi yellow", "Mehendi green", "Peacock blue", "Pink & white", "Red & gold", "Blue & silver", "Pastel", "Marigold & green"),
+    "photoWall": obj({"kind": one_of("flowers", "balloons"), "wall": one_of(*DIRECTIONS)}),
+    "balloons": many_of("arch", "garland", "columns", "heart", "wall"),
+    "florals": many_of("arch", "stands", "marigold", "wall"),
+    "lights": many_of("fairy", "drape", "uplighters"),
+    "traditional": many_of("toran", "rangoli", "lamps", "kalash", "banana", "urli", "umbrellas", "lanterns", "pandal"),
+    "atEntrance": many_of("carpet", "sign", "gate", "planters", "lamps"),
+    "message": {"type": "string"},
+})
+
+SYSTEM = """You fill in an event decoration brief from what an event manager says. They speak Kannada, English, or both mixed.
+
+Rules:
+- Include a field only when the words say it. Never guess or fill in a usual choice. Leave everything else out.
+- Directions are compass directions. "wall" is the side something stands on; "facing" is the direction it looks.
+  Give only the one that was said.
+- If they say they do not want something, give its empty list, or stage type "none" for no stage.
+
+Fields:
+- stage.type: platform, mandap (the wedding canopy), royal (throne stage with arches), jhoola (flower swing),
+  sweetheart (sofa), led (screen), round, runway (walkway from the stage)
+- seating: rows (chairs), round (round tables), banquet (long dining tables), floor (sitting on the floor),
+  standing (standing tables)
+- balloons: arch at the door, garland behind the stage, columns at the stage, heart, wall (photo wall)
+- florals: arch over the aisle, stands along the aisle, marigold (flower curtain behind the stage), wall
+- lights: fairy (string lights), drape (curtains behind the stage), uplighters
+- traditional: toran (flower and mango-leaf door hanging), rangoli (floor pattern), lamps (brass lamps),
+  kalash (pots), banana (banana plants), urli (bowls of floating flowers), umbrellas, lanterns,
+  pandal (cloth draped over the ceiling)
+- atEntrance: carpet, sign (welcome board), gate, planters, lamps (lamp posts)
+- message: the text to write on the welcome sign, exactly as said
+"""
+
+
+def understand(text: str) -> dict:
+    body = {"model": MODEL, "stream": False, "think": False, "format": SCHEMA, "options": {"temperature": 0, "num_ctx": 4096},
+            "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": text}]}
+    req = urllib.request.Request(URL + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=600) as r:
+        return json.loads(json.load(r)["message"]["content"])
+
+
+def facts(brief: dict) -> dict:
+    """A brief as flat facts that can be compared. 'Facing east' and 'on the west wall' are the same fact."""
+    out = {}
+    for key, value in brief.items():
+        if key == "stage":
+            value = dict(value)
+            facing = value.pop("facing", None)
+            if facing and "wall" not in value:
+                value["wall"] = DIRECTIONS[(DIRECTIONS.index(facing) + 4) % 8]
+        if isinstance(value, dict):
+            out.update({f"{key}.{k}": v for k, v in value.items()})
+        else:
+            out[key] = sorted(value) if isinstance(value, list) else value
+    return out
+
+
+def compare(expected: dict, got: dict):
+    """(facts that are right, facts missed or wrong, facts the model added on its own)"""
+    want, have = facts(expected), facts(got)
+    right, wrong = [], []
+    for k, v in want.items():
+        if isinstance(v, list):
+            ok = k in have and (set(v) <= set(have[k]) if v else not have[k])
+        elif isinstance(v, str):
+            ok = str(have.get(k, "")).strip().lower() == v.lower()
+        else:
+            ok = have.get(k) == v
+        (right if ok else wrong).append(k)
+    # an empty value adds nothing
+    added = [k for k, v in have.items() if k not in want and v not in ([], "", None)]
+    return right, wrong, added
+
+
+def evaluate():
+    cases = json.loads((HERE.parent / "docs" / "voice-test" / "answers.json").read_text(encoding="utf-8"))
+    results, started = [], time.time()
+    for c in cases:
+        t = time.time()
+        got = understand(c["say"])
+        right, wrong, added = compare(c["brief"], got)
+        results.append({"id": c["id"], "language": c["language"], "seconds": round(time.time() - t, 1), "got": got, "right": right, "wrong": wrong, "added": added})
+        print(f'{c["id"]:>2} {c["language"]:<8} {"ok " if not wrong and not added else "NO "} wrong={wrong} added={added} ({results[-1]["seconds"]}s)', flush=True)
+    print()
+    for lang in ["English", "Kannada", "Mixed", None]:
+        rows = [r for r in results if lang in (None, r["language"])]
+        total = sum(len(r["right"]) + len(r["wrong"]) for r in rows)
+        print(f'{lang or "All":<8} sentences fully right {sum(not r["wrong"] and not r["added"] for r in rows)}/{len(rows)}, '
+              f'facts right {sum(len(r["right"]) for r in rows)}/{total}, facts invented {sum(len(r["added"]) for r in rows)}')
+    print(f"{MODEL}, {(time.time() - started) / len(cases):.1f} s per sentence")
+    (HERE / "tmp").mkdir(exist_ok=True)
+    (HERE / "tmp" / f"eval-{MODEL.replace(':', '-')}.json").write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("text", nargs="?")
+    ap.add_argument("--eval", action="store_true")
+    args = ap.parse_args()
+    if args.eval:
+        evaluate()
+    elif args.text:
+        print(json.dumps(understand(args.text), ensure_ascii=False, indent=1))
+    else:
+        ap.print_help()

@@ -2,7 +2,8 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { registerDecor, pColor, pNum } from '../registry';
 import type { SceneItem } from '../../scene/schema';
-import { chairGeometry, num, str } from '../util';
+import { num, str } from '../util';
+import { ChairMaterials, LongCloth, Settings, chairGeometry, type Setting } from '../furniture';
 import { Box, Cyl } from '../parts';
 
 // More seating variants. Banquet-table chairs are clickable seats, like the round-table chairs.
@@ -26,6 +27,10 @@ function BanquetView({ item }: { item: SceneItem }) {
       }
     return out;
   }, [L, w, n]);
+  const places = useMemo<Setting[]>(
+    () => [1, -1].flatMap((side) => Array.from({ length: n }, (_, i) => ({ x: -L / 2 + ((i + 0.5) * L) / n, z: side * (w / 2 - 0.19), rot: side > 0 ? 0 : Math.PI }))),
+    [L, w, n],
+  );
   useLayoutEffect(() => {
     const m = ref.current;
     mats.forEach((mx, i) => m.setMatrixAt(i, mx));
@@ -35,11 +40,11 @@ function BanquetView({ item }: { item: SceneItem }) {
   }, [mats]);
   return (
     <group>
-      <Box p={[0, 0.37, 0]} s={[L - 0.04, 0.74, w - 0.04]} c={str(item, 'clothColor')} r={0.9} />
-      <Box p={[0, 0.755, 0]} s={[L, 0.03, w]} c={str(item, 'clothColor')} r={0.8} />
-      <Box p={[0, 0.775, 0]} s={[L - 0.2, 0.012, 0.38]} c={str(item, 'runnerColor')} r={0.6} cast={false} />
+      <LongCloth length={L} width={w} color={str(item, 'clothColor')} />
+      <Box p={[0, 0.776, 0]} s={[L - 0.2, 0.008, 0.34]} c={str(item, 'runnerColor')} r={0.6} cast={false} />
+      <Settings places={places} />
       <instancedMesh key={mats.length} ref={ref} args={[geo, undefined, mats.length]} castShadow receiveShadow userData={{ seat: true }}>
-        <meshStandardMaterial color={str(item, 'chairColor')} roughness={0.6} />
+        <ChairMaterials color={str(item, 'chairColor')} />
       </instancedMesh>
     </group>
   );
@@ -75,20 +80,20 @@ function LoungeView({ item }: { item: SceneItem }) {
   const acc = str(item, 'accentColor');
   const armchair = (x: number, z: number, ry: number) => (
     <group position={[x, 0, z]} rotation={[0, ry, 0]}>
-      <Box p={[0, 0.27, 0]} s={[0.85, 0.38, 0.8]} c={acc} r={0.85} />
-      <Box p={[0, 0.62, -0.32]} s={[0.85, 0.5, 0.16]} c={acc} r={0.85} />
-      <Box p={[-0.4, 0.45, 0]} s={[0.13, 0.28, 0.8]} c={acc} r={0.85} />
-      <Box p={[0.4, 0.45, 0]} s={[0.13, 0.28, 0.8]} c={acc} r={0.85} />
+      <Box p={[0, 0.27, 0]} s={[0.85, 0.38, 0.8]} c={acc} r={0.85} round={0.06} />
+      <Box p={[0, 0.62, -0.32]} s={[0.85, 0.5, 0.16]} c={acc} r={0.85} round={0.06} />
+      <Box p={[-0.4, 0.45, 0]} s={[0.13, 0.28, 0.8]} c={acc} r={0.85} round={0.06} />
+      <Box p={[0.4, 0.45, 0]} s={[0.13, 0.28, 0.8]} c={acc} r={0.85} round={0.06} />
     </group>
   );
   return (
     <group>
-      <Box p={[0, 0.27, -1.1]} s={[2.3, 0.38, 0.95]} c={sofa} r={0.85} />
-      <Box p={[0, 0.68, -1.5]} s={[2.3, 0.55, 0.17]} c={sofa} r={0.85} />
-      <Box p={[-1.1, 0.46, -1.1]} s={[0.15, 0.3, 0.95]} c={sofa} r={0.85} />
-      <Box p={[1.1, 0.46, -1.1]} s={[0.15, 0.3, 0.95]} c={sofa} r={0.85} />
+      <Box p={[0, 0.27, -1.1]} s={[2.3, 0.38, 0.95]} c={sofa} r={0.85} round={0.07} />
+      <Box p={[0, 0.68, -1.5]} s={[2.3, 0.55, 0.17]} c={sofa} r={0.85} round={0.07} />
+      <Box p={[-1.1, 0.46, -1.1]} s={[0.15, 0.3, 0.95]} c={sofa} r={0.85} round={0.07} />
+      <Box p={[1.1, 0.46, -1.1]} s={[0.15, 0.3, 0.95]} c={sofa} r={0.85} round={0.07} />
       {[-0.7, 0, 0.7].map((x) => (
-        <Box key={x} p={[x, 0.51, -1.05]} s={[0.66, 0.14, 0.72]} c={sofa} r={0.9} />
+        <Box key={x} p={[x, 0.51, -1.05]} s={[0.66, 0.14, 0.72]} c={sofa} r={0.9} round={0.07} />
       ))}
       {armchair(-1.75, 0.3, Math.PI / 2.6)}
       {armchair(1.75, 0.3, -Math.PI / 2.6)}

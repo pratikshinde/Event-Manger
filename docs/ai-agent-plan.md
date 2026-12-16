@@ -1,0 +1,147 @@
+# Plan: voice, video and compass driven design agents
+
+Written 2026-12-16. Phase 1 (directions, no AI) is built. The rest is still a plan, and no model has been tested.
+
+## Goal
+
+The manager stands in the hall and says, in their own language, what they want and where ("mandap on this side,
+facing east"). The platform builds that design, accurately and realistically, and the manager corrects it if needed.
+This replaces the question-by-question planner.
+
+No "AGI" model exists. What this needs is a multilingual speech model, a language model that can call tools, and
+ordinary code for everything that must be exact.
+
+## One rule that makes it accurate
+
+**AI reads the manager's intent. Code does the geometry.** The language model never writes coordinates or program
+code. It fills in a checked form (the *design brief*), and the layout engine places things from that.
+
+```mermaid
+flowchart LR
+  A[Phone: video + voice + compass] --> B[Speech to text with timestamps]
+  B --> C[Understanding agent: design brief]
+  A --> D[Direction resolver, code]
+  D --> C
+  C --> E[Review: what I understood]
+  E --> F[Design agent: catalogue and recipes]
+  F --> G[Layout engine and checks, code]
+  G --> H[3D design, preview, client video]
+  E -- correction by voice --> C
+```
+
+## The design brief (example)
+
+```json
+{
+  "event": "wedding",
+  "guests": 200,
+  "items": [
+    {
+      "what": "mandap",
+      "where": { "wall": "west", "position": "centre" },
+      "facing": "east",
+      "colours": ["red", "gold"],
+      "heard": "mantapa should be on the west side, facing east",
+      "at_seconds": 14.2,
+      "confidence": 0.82
+    }
+  ],
+  "missing": ["seating style"]
+}
+```
+
+`heard` lets the review screen show which sentence produced each item. `missing` and low `confidence` become short
+questions with buttons. It never guesses hall size or guest count.
+
+This is the shape Phase 2 will produce. Phase 1 reads a smaller version (`poc/viewer/src/planner/brief.ts`):
+
+```json
+{ "event": "wedding", "guests": 200, "stage": { "type": "mandap", "facing": "east" },
+  "photoWall": { "kind": "flowers", "wall": "north" } }
+```
+
+(with `event` written as `Wedding` in the code). `heard`, `confidence` and `missing` come with the review screen.
+
+## Parts to build
+
+| Part | What it does | AI? |
+|---|---|---|
+| Site capture page (phone) | Records video and voice, logs compass heading with timestamps | No |
+| Speech to text | Their language to text, with word times | Yes, local |
+| Direction resolver | Turns "east", "left of the door", "this side" into a wall | No |
+| Understanding agent | Text to design brief | Yes, local |
+| Review screen | Plan view with compass, list of what was understood, confirm or correct | No |
+| Design agent | Picks catalogue items, composes new ones from parts | Yes, local |
+| Layout engine and checks | Exact placement, no overlaps, exits clear, fits under the ceiling | No (largely built) |
+| Preview and video | Already built | No |
+
+## Compass and directions
+
+- Each hall stores where north is. The editor shows a compass and names the walls.
+- Set north once: stand facing the stage wall, tap. The phone reading proposes it; the manager confirms. Phone compasses
+  are disturbed by steel and wiring, so never trust a single reading. I found no reliable indoor accuracy figures.
+- Built so far: north is set by hand with the compass in the editor. Reading the phone's compass comes with the capture
+  page (Phase 4); it needs HTTPS, and iPhones need a tap to allow it.
+- A compass tells which way the phone points, **not where the phone stands**. So "this wall" works from the start.
+  "Right here on the floor" needs a tap on the floor plan, or later camera tracking.
+
+## "Any type of design"
+
+| Level | How | Covers |
+|---|---|---|
+| 1. Catalogue | About 50 parametric items (built) | Common decor, any size and colour |
+| 2. Recipes | A new item described as data: pillars, arches, canopy, drapes, strands, flower clusters, platform, lamps, pots, seats. The agent writes the recipe; the manager saves it to their library | New combinations, such as an 8-pillar lotus-dome mandap with jasmine |
+| 3. Imported models | A 3D model of a specific piece: made from a photo by an image-to-3D model, or by a 3D artist | One-off pieces that parts cannot express |
+
+This is not literally anything: it is whatever can be composed from parts or brought in as a model.
+
+## Local models to try (none downloaded or tested yet)
+
+Languages chosen: **Kannada and English**, mixed in one sentence (2026-12-16).
+
+This PC: RTX 5050 laptop, 8 GB video memory, Ollama 0.40 with no models, Python 3.11, about 37 GB free on D: and 41 GB
+on C:. Enough for a prototype if models run one after another. Not enough to serve many managers at once: for the SaaS,
+"local" means a GPU server you run.
+
+| Job | Model | Weights | Licence | What its page says |
+|---|---|---|---|---|
+| Speech, first round | openai/whisper-large-v3 | 3.09 GB | Apache 2.0 | Many languages; no Kannada figure |
+| Speech, first round | vasista22/whisper-kannada-medium | 3.06 GB | Apache 2.0 | Kannada only; 7.65% word error on read FLEURS sentences |
+| Speech, later | ARTPARK-IISc/SraVaani-1.0 | about 0.9 GB | MIT | 65 Indian languages; does not say English is one |
+| Speech, later | ai4bharat/indic-conformer-600m-multilingual | not shown | MIT | 22 languages with Kannada; needs you to accept terms on Hugging Face |
+| Understanding | qwen3.5:9b (Ollama) | 6.6 GB | Apache 2.0 (third-party listings; not on the Ollama page) | |
+| Understanding, smaller | qwen3.5:4b (Ollama) | 3.3 GB | as above | |
+| Photo to 3D (Phase 5) | TRELLIS.2 | | MIT | Officially needs 24 GB of video memory |
+
+Figures read from the model pages on 2026-12-16. None of them reports accuracy for mixed Kannada and English, so only our
+own recordings can decide. The first round downloads about 13 GB of models, plus PyTorch and Python libraries.
+
+## How accuracy is measured
+
+The first test set is in `voice-test/`: a sheet of 20 Kannada, English and mixed sentences to record, with the expected
+answer for each. It needs recordings from at least three people and a check of the Kannada by a native speaker. 20
+sentences are enough to compare models, not to prove the accuracy bar.
+
+Collect at least 100 real spoken instructions from managers, noisy halls included, with the correct brief written by
+hand. Score items, counts, colours and directions separately. Proposed bar before dropping the question planner: 95%
+correct on items and directions, plus the review screen for the rest. No accuracy can be promised before this test.
+
+## Order of work
+
+| Phase | Build | Done when |
+|---|---|---|
+| 0 | Gather recordings and hall measurements from real managers; fix the first languages | 20+ recordings in hand |
+| 1 (built) | North, compass, wall names, placement by direction (no AI) | A hand-written brief builds the right layout in every direction |
+| 2 | Voice to brief to design with local models, plus the review screen | The accuracy bar is met on the test set |
+| 3 | Recipes, so new designs can be composed and saved | A manager's new design is built without new program code |
+| 4 | Phone capture page: video, voice and compass together | "This side" resolves correctly in a real hall |
+| 5 | Photo to 3D model library on a larger GPU | One real decorator's piece looks right |
+
+Phases 2 onwards need a small server (speech and language models cannot run in the browser), which fits the backend
+already in `saas-plan.md`.
+
+## Decisions needed
+
+1. Which languages first (for example Kannada, Hindi, Telugu, English mixed)?
+2. Do managers use Android, iPhone, or both?
+3. Must everything stay on your own hardware, or may a cloud model be the fallback when the local one is unsure?

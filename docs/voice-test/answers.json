@@ -1,0 +1,249 @@
+[
+ {
+  "id": 1,
+  "language": "English",
+  "say": "We need a wedding for 200 people. Put the mandap on the west side, facing east.",
+  "brief": {
+   "event": "Wedding",
+   "guests": 200,
+   "stage": {
+    "type": "mandap",
+    "wall": "west",
+    "facing": "east"
+   }
+  }
+ },
+ {
+  "id": 2,
+  "language": "Kannada",
+  "say": "ಇದು ಮದುವೆ ಕಾರ್ಯಕ್ರಮ, ಇನ್ನೂರು ಜನ ಬರ್ತಾರೆ. ಮಂಟಪ ಪೂರ್ವಕ್ಕೆ ಮುಖ ಮಾಡಿರಬೇಕು.",
+  "brief": {
+   "event": "Wedding",
+   "guests": 200,
+   "stage": {
+    "type": "mandap",
+    "facing": "east"
+   }
+  }
+ },
+ {
+  "id": 3,
+  "language": "Mixed",
+  "say": "Reception ಇದೆ, 150 guests. Stage north side ಅಲ್ಲಿ ಹಾಕಿ, round tables ಇರಲಿ.",
+  "brief": {
+   "event": "Reception",
+   "guests": 150,
+   "stage": {
+    "wall": "north"
+   },
+   "seating": "round"
+  }
+ },
+ {
+  "id": 4,
+  "language": "Kannada",
+  "say": "ಅರಿಶಿನ ಶಾಸ್ತ್ರಕ್ಕೆ ಐವತ್ತು ಜನ. ಎಲ್ಲರೂ ಕೆಳಗೆ ಕೂತ್ಕೋಬೇಕು. ಹೂವಿನ ಉಯ್ಯಾಲೆ ಪಶ್ಚಿಮ ಭಾಗದಲ್ಲಿ ಇರಲಿ.",
+  "brief": {
+   "event": "Haldi",
+   "guests": 50,
+   "seating": "floor",
+   "stage": {
+    "type": "jhoola",
+    "wall": "west"
+   }
+  }
+ },
+ {
+  "id": 5,
+  "language": "Mixed",
+  "say": "Mehendi function, 60 people, floor seating. Lanterns ಮತ್ತೆ umbrellas ಹಾಕಿ.",
+  "brief": {
+   "event": "Mehendi",
+   "guests": 60,
+   "seating": "floor",
+   "traditional": [
+    "lanterns",
+    "umbrellas"
+   ]
+  }
+ },
+ {
+  "id": 6,
+  "language": "English",
+  "say": "Engagement for 100 guests, with a royal stage on the east side and chairs in rows.",
+  "brief": {
+   "event": "Engagement",
+   "guests": 100,
+   "stage": {
+    "type": "royal",
+    "wall": "east"
+   },
+   "seating": "rows"
+  }
+ },
+ {
+  "id": 7,
+  "language": "Kannada",
+  "say": "ಬಾಗಿಲಿನ ಹತ್ತಿರ ಮಾವಿನ ತೋರಣ, ರಂಗೋಲಿ ಮತ್ತು ಬಾಳೆ ಕಂಬ ಬೇಕು.",
+  "brief": {
+   "traditional": [
+    "toran",
+    "rangoli",
+    "banana"
+   ]
+  }
+ },
+ {
+  "id": 8,
+  "language": "Mixed",
+  "say": "Entrance ಅಲ್ಲಿ red carpet ಹಾಕಿ, welcome board ಕೂಡ ಇರಲಿ.",
+  "brief": {
+   "atEntrance": [
+    "carpet",
+    "sign"
+   ]
+  }
+ },
+ {
+  "id": 9,
+  "language": "Kannada",
+  "say": "ಫೋಟೋ ತೆಗೆಯೋಕೆ ಹೂವಿನ ಗೋಡೆ ಉತ್ತರ ದಿಕ್ಕಿನಲ್ಲಿ ಇರಲಿ.",
+  "brief": {
+   "photoWall": {
+    "kind": "flowers",
+    "wall": "north"
+   }
+  }
+ },
+ {
+  "id": 10,
+  "language": "English",
+  "say": "It's a birthday for thirty children. A balloon arch at the door and a balloon heart behind the stage.",
+  "brief": {
+   "event": "Birthday",
+   "guests": 30,
+   "balloons": [
+    "arch",
+    "heart"
+   ]
+  }
+ },
+ {
+  "id": 11,
+  "language": "Mixed",
+  "say": "Colour theme maroon ಮತ್ತೆ ivory ಇರಲಿ, balloons ಬೇಡ.",
+  "brief": {
+   "theme": "Maroon & ivory",
+   "balloons": []
+  }
+ },
+ {
+  "id": 12,
+  "language": "Kannada",
+  "say": "ಕೆಂಪು ಮತ್ತು ಚಿನ್ನದ ಬಣ್ಣದ ಅಲಂಕಾರ ಮಾಡಿ, ಸ್ಟೇಜ್ ಹಿಂದೆ ಚೆಂಡು ಹೂವಿನ ಪರದೆ ಇರಲಿ.",
+  "brief": {
+   "theme": "Red & gold",
+   "florals": [
+    "marigold"
+   ]
+  }
+ },
+ {
+  "id": 13,
+  "language": "Mixed",
+  "say": "Sangeet ಗೆ 120 ಜನ, peacock blue theme, fairy lights ಮತ್ತೆ uplighters ಹಾಕಿ.",
+  "brief": {
+   "event": "Sangeet",
+   "guests": 120,
+   "theme": "Peacock blue",
+   "lights": [
+    "fairy",
+    "uplighters"
+   ]
+  }
+ },
+ {
+  "id": 14,
+  "language": "English",
+  "say": "For the reception, dinner on long tables for eighty guests.",
+  "brief": {
+   "event": "Reception",
+   "guests": 80,
+   "seating": "banquet"
+  }
+ },
+ {
+  "id": 15,
+  "language": "Kannada",
+  "say": "ಮಂಟಪದ ಹತ್ತಿರ ದೀಪಗಳು ಮತ್ತು ಕಲಶ ಇರಬೇಕು.",
+  "brief": {
+   "stage": {
+    "type": "mandap"
+   },
+   "traditional": [
+    "lamps",
+    "kalash"
+   ]
+  }
+ },
+ {
+  "id": 16,
+  "language": "Mixed",
+  "say": "Ceiling ಗೆ pandal drapes ಮಾಡಿ, ಪೂರ್ತಿ hall cover ಆಗಬೇಕು.",
+  "brief": {
+   "traditional": [
+    "pandal"
+   ]
+  }
+ },
+ {
+  "id": 17,
+  "language": "English",
+  "say": "The hall is 24 metres wide, 18 metres long and 5 metres high. The main door is on the south side.",
+  "brief": {
+   "hall": {
+    "width": 24,
+    "length": 18,
+    "height": 5
+   },
+   "entrance": "south"
+  }
+ },
+ {
+  "id": 18,
+  "language": "Kannada",
+  "say": "ಸ್ಟೇಜ್ ಬೇಡ. ನಿಂತುಕೊಂಡು ಮಾತಾಡೋಕೆ ಟೇಬಲ್ ಸಾಕು, ನಲವತ್ತು ಜನ.",
+  "brief": {
+   "guests": 40,
+   "stage": {
+    "type": "none"
+   },
+   "seating": "standing"
+  }
+ },
+ {
+  "id": 19,
+  "language": "Mixed",
+  "say": "Corporate event, 250 chairs rows ಅಲ್ಲಿ, LED screen ಪಶ್ಚಿಮ side ಇರಲಿ.",
+  "brief": {
+   "event": "Corporate",
+   "guests": 250,
+   "seating": "rows",
+   "stage": {
+    "type": "led",
+    "wall": "west"
+   }
+  }
+ },
+ {
+  "id": 20,
+  "language": "English",
+  "say": "The welcome sign should say Anu weds Ravi.",
+  "brief": {
+   "atEntrance": [
+    "sign"
+   ],
+   "message": "Anu weds Ravi"
+  }
+ }
+]

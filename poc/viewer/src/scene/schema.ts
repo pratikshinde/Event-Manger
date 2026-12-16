@@ -1,6 +1,8 @@
 // The design is plain data: a list of items (type + placement + parameters) plus the saved camera views.
 // It never contains geometry, so it stays small, can be versioned, and can be rebuilt on any device.
 
+import type { HallSpec } from '../venue/hall';
+
 export interface SceneItem {
   id: string;
   typeId: string;
@@ -34,4 +36,6 @@ export interface SceneDoc {
   items: SceneItem[];
   views?: SavedView[];
   entrance?: Entrance;
+  /** measured venue; absent means the placeholder building */
+  hall?: HallSpec;
 }

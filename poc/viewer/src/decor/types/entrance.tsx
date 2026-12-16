@@ -4,6 +4,8 @@ import { registerDecor, pColor, pNum, pSelect, pText } from '../registry';
 import type { SceneItem } from '../../scene/schema';
 import { num, rng, str } from '../util';
 import { Box, Cyl, Lines, Mass, sagLine, type Pt, type V3 } from '../parts';
+import { BalloonMass } from '../balloons';
+import { Blooms, mixedKind, type Bloom } from '../flowers';
 import { textTexture } from '../../editor/textures';
 
 // Entrance and outdoor decor: what guests meet before they reach the hall.
@@ -143,6 +145,21 @@ function gatePts(item: SceneItem): Pt[] {
   return out;
 }
 
+function gateBlooms(item: SceneItem): Bloom[] {
+  const rand = rng(item.id + 'dress');
+  const out: Bloom[] = [];
+  for (const p of gatePts(item)) {
+    const n: [number, number, number] = [(rand() - 0.5) * 1.4, (rand() - 0.5) * 1.4, rand() < 0.5 ? 1 : -1];
+    const z = p.z + n[2] * 0.06;
+    out.push({ x: p.x, y: p.y, z, r: p.r * 1.05, kind: p.ci === 2 ? 'leaf' : mixedKind(rand()), ci: p.ci ?? 0, n });
+    for (let k = 0; k < 2; k++)
+      out.push({ x: p.x + (rand() - 0.5) * 0.18, y: p.y + (rand() - 0.5) * 0.18, z: p.z + (rand() - 0.5) * 0.1, r: 0.09, kind: 'leaf', ci: 2, n: [rand() - 0.5, rand() - 0.5, rand() - 0.5] });
+    // the other face of the gate is dressed too
+    if (p.ci !== 2) out.push({ x: p.x, y: p.y, z: p.z - n[2] * 0.09, r: p.r * 0.85, kind: 'rose', ci: p.ci ?? 0, n: [n[0], n[1], -n[2]] });
+  }
+  return out;
+}
+
 registerDecor({
   id: 'entranceGate',
   name: 'Entrance gate',
@@ -175,7 +192,8 @@ registerDecor({
           </group>
         ))}
         <Box p={[0, H + 0.04, 0]} s={[L, 0.1, 0.14]} c={str(item, 'pillar')} r={0.7} />
-        {style !== 'Plain' && <Mass pts={gatePts(item)} colors={[str(item, 'c1'), str(item, 'c2'), str(item, 'c3')]} low={style === 'Flowers'} rough={style === 'Balloons' ? 0.22 : 0.85} metal={0} />}
+        {style === 'Flowers' && <Blooms blooms={gateBlooms(item)} colors={[str(item, 'c1'), str(item, 'c2'), str(item, 'c3')]} />}
+        {style === 'Balloons' && <BalloonMass pts={gatePts(item)} colors={[str(item, 'c1'), str(item, 'c2'), str(item, 'c3')]} />}
         {rise > 0.05 && style === 'Plain' && <Box p={[0, H + rise / 2, 0]} s={[L, rise, 0.06]} c={str(item, 'pillar')} r={0.7} />}
       </group>
     );
@@ -259,14 +277,16 @@ registerDecor({
   render: (item) => {
     const xs = planters(item);
     const H = num(item, 'height');
-    const pts: Pt[] = [];
+    const blooms: Bloom[] = [];
     xs.forEach((x, k) => {
       const rand = rng(item.id + k);
-      for (let i = 0; i < 26; i++) {
-        const bloom = rand() < 0.22;
+      for (let i = 0; i < 46; i++) {
+        const flower = rand() < 0.2;
         const a = rand() * Math.PI * 2;
-        const rad = 0.28 * Math.sqrt(rand());
-        pts.push({ x: x + Math.cos(a) * rad, y: 0.45 + rand() * H * 0.7, z: Math.sin(a) * rad, r: bloom ? 0.07 : 0.1 + rand() * 0.07, ci: bloom ? 1 : 0 });
+        const rad = 0.27 * Math.sqrt(rand());
+        const up = rand();
+        const n: [number, number, number] = [Math.cos(a) * rad * 3, 0.4 + up, Math.sin(a) * rad * 3];
+        blooms.push({ x: x + Math.cos(a) * rad, y: 0.45 + up * H * 0.7 + (flower ? 0.07 : 0), z: Math.sin(a) * rad, r: flower ? 0.075 : 0.09 + rand() * 0.06, kind: flower ? mixedKind(rand()) : 'leaf', ci: flower ? 1 : 0, n });
       }
     });
     return (
@@ -274,7 +294,7 @@ registerDecor({
         {xs.map((x) => (
           <Cyl key={x} p={[x, 0.22, 0]} r={0.2} rt={0.28} h={0.44} c={str(item, 'pot')} rough={0.8} seg={20} />
         ))}
-        <Mass pts={pts} colors={[str(item, 'leaf'), str(item, 'bloom')]} low rough={0.9} metal={0} />
+        <Blooms blooms={blooms} colors={[str(item, 'leaf'), str(item, 'bloom')]} />
       </group>
     );
   },

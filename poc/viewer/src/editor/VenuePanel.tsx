@@ -3,6 +3,8 @@ import { useEditor } from '../scene/store';
 import { DEFAULT_ENTRANCE } from './shared';
 import { dropToFloor } from '../scan/runtime';
 import { useScan } from '../scan/scanStore';
+import { HallForm } from './HallForm';
+import { hallEntrance } from './shared';
 
 // The "Venue" tab: load the real scan, then three simple fixes (turn it upright, set the real size, set the floor).
 
@@ -10,6 +12,7 @@ export function VenuePanel() {
   const scan = useScan();
   const entrance = useEditor((s) => s.entrance);
   const setEntrance = useEditor((s) => s.setEntrance);
+  const hall = useEditor((s) => s.hall);
   const fileRef = useRef<HTMLInputElement>(null);
   const [real, setReal] = useState('');
 
@@ -43,6 +46,9 @@ export function VenuePanel() {
 
   return (
     <div className="venue">
+      <HallForm />
+
+      <h3>Drone or phone scan</h3>
       <p className="muted">
         {scan.file ? (
           <>
@@ -52,7 +58,7 @@ export function VenuePanel() {
             {scan.count > 0 && ` · ${scan.count.toLocaleString()} splats`}
           </>
         ) : (
-          <>Showing a placeholder building. Load the drone scan of the real venue to design inside it. {scan.status}</>
+          <>Optional: load a scan of the real venue to design inside it. It replaces the hall while loaded. {scan.status}</>
         )}
       </p>
       <div className="row tight">
@@ -109,7 +115,7 @@ export function VenuePanel() {
             Hide the placeholder building
           </label>
           <div className="row tight">
-            <button className="danger" onClick={() => scan.remove()}>Remove scan</button>
+            <button className="danger" onClick={() => (scan.remove(), setEntrance(hall ? hallEntrance(hall) : DEFAULT_ENTRANCE))}>Remove scan</button>
           </div>
         </>
       )}
@@ -120,7 +126,7 @@ export function VenuePanel() {
         <button className={scan.tool === 'entrance' ? 'on' : ''} onClick={() => scan.setTool(scan.tool === 'entrance' ? null : 'entrance')}>
           {scan.tool === 'entrance' ? 'Click the entrance…' : 'Mark the entrance'}
         </button>
-        <button onClick={() => setEntrance(DEFAULT_ENTRANCE)}>Reset</button>
+        <button onClick={() => setEntrance(hall ? hallEntrance(hall) : DEFAULT_ENTRANCE)}>Reset</button>
       </div>
     </div>
   );

@@ -39,15 +39,19 @@ export function ScanLayer() {
         if (cancelled) return;
         const box = mesh.getBoundingBox(true);
         scanRuntime.localBox = box;
-        mesh.position.copy(box.getCenter(new THREE.Vector3()).negate());
+        // "*.venue.splat" comes out of pipeline/scripts/align_scan.py already upright, with the floor at y = 0, in
+        // estimated metres and with the filming start point at the origin looking towards -Z. Keep it as it is:
+        // re-centring or dropping the lowest stray splat to the floor would undo that.
+        const aligned = file.name.toLowerCase().endsWith('.venue.splat');
+        if (!aligned) mesh.position.copy(box.getCenter(new THREE.Vector3()).negate());
         group.add(mesh);
         scanRuntime.mesh = mesh;
-        dropToFloor();
+        if (!aligned) dropToFloor();
         applyTransform();
         useScan.getState().setStatus('Ready', mesh.packedSplats?.numSplats ?? 0);
-        // Move the entrance to the scan's near edge so "Walk" starts outside looking in.
+        // "Walk" starts where filming started, or else at the scan's near edge looking in.
         const f = venueFrame();
-        useEditor.getState().setEntrance({ pos: [f.cx, f.cz + f.d / 2 + 6], yaw: 0 });
+        useEditor.getState().setEntrance({ pos: aligned ? [0, 0] : [f.cx, f.cz + f.d / 2 + 6], yaw: 0 });
       })
       .catch((e: unknown) => {
         if (!cancelled) useScan.getState().setStatus(`Could not read this file: ${e instanceof Error ? e.message : String(e)}`);

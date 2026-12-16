@@ -7,6 +7,8 @@ import { rng } from '../decor/util';
 import { Mass, type Pt } from '../decor/parts';
 import { DOOR, HALL } from './shared';
 import { floorTexture, grassTexture, pavingTexture, textTexture } from './textures';
+import { CustomHall } from './CustomHall';
+import { usePresent } from '../present/Present';
 
 const noRaycast = () => null;
 
@@ -203,8 +205,10 @@ export function Venue() {
   const clearWalls = useEditor((s) => s.clearWalls);
   const showPerson = useEditor((s) => s.showPerson);
   const scanOn = useScan((s) => s.file !== null);
-  const inside = isPreview(mode);
-  const ghost = !inside && clearWalls;
+  const hall = useEditor((s) => s.hall);
+  const stop = usePresent((s) => (mode === 'present' ? s.stops[s.i] : undefined));
+  const inside = stop ? !stop.open : isPreview(mode);
+  const ghost = stop ? stop.open : !inside && clearWalls;
   const { w, d } = HALL;
 
   return (
@@ -217,6 +221,9 @@ export function Venue() {
           <shadowMaterial opacity={0.38} />
         </mesh>
       ) : (
+        hall ? (
+          <CustomHall hall={hall} ghost={ghost} inside={inside} plan={mode === 'plan' || !!stop?.drawing} showPerson={showPerson && mode !== 'present'} />
+        ) : (
         <>
           <Ground />
           <Building ghost={ghost} roof={inside} />
@@ -226,7 +233,7 @@ export function Venue() {
               <Grid position={[0, 0.006, 22]} args={[36, 24]} cellSize={1} cellThickness={0.5} cellColor="#6e6a63" sectionSize={5} sectionThickness={1} sectionColor="#a39f96" fadeDistance={120} raycast={noRaycast} />
             </>
           )}
-          {showPerson && (
+          {showPerson && mode !== 'present' && (
             <group position={[-2, 0, 5]}>
               <mesh position={[0, 0.8, 0]} castShadow raycast={noRaycast}>
                 <capsuleGeometry args={[0.2, 1.1, 6, 12]} />
@@ -239,6 +246,7 @@ export function Venue() {
             </group>
           )}
         </>
+        )
       )}
     </group>
   );

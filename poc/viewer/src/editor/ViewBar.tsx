@@ -26,7 +26,6 @@ export function ViewBar() {
   const planFocus = useEditor((s) => s.planFocus);
   const clearWalls = useEditor((s) => s.clearWalls);
   const spotPick = useEditor((s) => s.spotPick);
-  const views = useEditor((s) => s.views);
   const entrance = useEditor((s) => s.entrance);
   const st = useEditor.getState;
 
@@ -59,9 +58,9 @@ export function ViewBar() {
       </button>
       <button className="big" onClick={() => st().setViewMode('walk')} title="Start at the entrance and walk in, as a guest would">
         <EnterIcon />
-        Walk in from the entrance
+        Walk in
       </button>
-      <Pop label="More views" up right>
+      <Pop label="Views" up right>
         {(close) => (
           <>
             <div className="pop-title">Look from</div>
@@ -85,14 +84,6 @@ export function ViewBar() {
               <input type="checkbox" checked={clearWalls} onChange={(e) => st().setClearWalls(e.target.checked)} />
               See through walls
             </label>
-            {views.length > 0 && (
-              <>
-                <div className="pop-title">Guided tour</div>
-                <button className="wide" onClick={() => (st().setViewMode('tour'), close())}>
-                  ▶ Play the tour ({views.length} stops)
-                </button>
-              </>
-            )}
           </>
         )}
       </Pop>

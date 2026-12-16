@@ -2,10 +2,12 @@ import { useMemo } from 'react';
 import { registerDecor, pColor, pNum } from '../registry';
 import type { SceneItem } from '../../scene/schema';
 import { num, rng, str } from '../util';
-import { Box, Cyl, Mass, type Pt } from '../parts';
+import { Box, Cyl, Lines, type Pt } from '../parts';
+import { Blooms, mixedKind, type Bloom } from '../flowers';
 import { curveAt, pathLength } from '../balloons';
 
-// Flower decorations: all drawn as low-poly instanced blooms (one draw call each).
+// Flower decorations: real flower heads and leaves (see ../flowers), instanced so large pieces stay fast.
+// The *Pts functions decide how many stems there are (and so the price); the *Blooms functions make them look right.
 
 const flowerColors = (item: SceneItem) => [str(item, 'flower1'), str(item, 'flower2'), str(item, 'leaf')];
 const FLOWER_PARAMS = [pColor('flower1', 'Flower colour 1', '#ff8fab'), pColor('flower2', 'Flower colour 2', '#fff0f3'), pColor('leaf', 'Foliage', '#3f7d3a')];
@@ -47,7 +49,7 @@ registerDecor({
     pNum('density', 'Flowers per metre', 20, 120, 2, 60),
     ...FLOWER_PARAMS,
   ],
-  render: (item) => <Mass pts={archPts(item)} colors={flowerColors(item)} low rough={0.85} metal={0} />,
+  render: (item) => <Blooms blooms={archBlooms(item)} colors={[...flowerColors(item), '#f6f4ea']} />,
   quote: (item) => [
     { label: `Arch frame, ${item.span[0].toFixed(1)} m`, amount: item.span[0] * 30 },
     { label: `Fresh flowers x ${archPts(item).length}`, amount: archPts(item).length * 0.9 },
@@ -55,26 +57,58 @@ registerDecor({
   summary: (item) => `${item.span[0].toFixed(1)} m wide, ${num(item, 'height').toFixed(1)} m tall`,
 });
 
+function archBlooms(item: SceneItem): Bloom[] {
+  const shape = { shape: 'arch' as const, length: Math.max(0.5, item.span[0]), height: num(item, 'height'), sag: 0 };
+  const rand = rng(item.id + 'dress');
+  const spread = num(item, 'thickness');
+  const out: Bloom[] = [];
+  for (const p of archPts(item)) {
+    // each head looks away from the middle of the bouquet rope, mostly to the front or back
+    const t = Math.acos(Math.max(-1, Math.min(1, (-2 * p.x) / shape.length))) / Math.PI;
+    const [cx, cy] = curveAt(shape, t);
+    const n: [number, number, number] = [(p.x - cx) * 2, (p.y - cy) * 2, p.z + (p.z >= 0 ? spread : -spread) * 0.6];
+    if (p.ci === 2) out.push({ x: p.x, y: p.y, z: p.z, r: p.r * 1.15, kind: 'leaf', ci: 2, n });
+    else out.push({ x: p.x, y: p.y, z: p.z, r: p.r * 0.95, kind: mixedKind(rand()), ci: p.ci ?? 0, n });
+  }
+  // greenery and baby's breath tucked between the heads
+  const extra = Math.round(out.length * 1.1);
+  for (let i = 0; i < extra; i++) {
+    const [x, y] = curveAt(shape, (i + rand()) / extra);
+    const n: [number, number, number] = [(rand() - 0.5) * 1.5, (rand() - 0.5) * 1.5, rand() - 0.5];
+    const small = i % 5 === 0;
+    out.push({
+      x: x + (rand() - 0.5) * spread * 0.9,
+      y: Math.max(0.05, y + (rand() - 0.5) * spread * 0.9),
+      z: (rand() - 0.5) * spread * 0.7,
+      r: small ? 0.07 : 0.07 + rand() * 0.05,
+      kind: small ? 'filler' : 'leaf',
+      ci: small ? 3 : 2,
+      n,
+    });
+  }
+  return out;
+}
+
 // ---------- floral wall (line) ----------
 
-function wallPts(item: SceneItem): Pt[] {
+function wallBlooms(item: SceneItem): Bloom[] {
   const L = Math.max(1, item.span[0]);
   const H = num(item, 'height');
   const sp = num(item, 'spacing');
   const rand = rng(item.id);
   const cols = Math.max(2, Math.round(L / sp));
   const rows = Math.max(2, Math.round(H / sp));
-  const out: Pt[] = [];
+  const out: Bloom[] = [];
   for (let j = 0; j < rows; j++)
     for (let i = 0; i < cols; i++) {
-      const leaf = rand() < 0.22;
-      out.push({
-        x: -L / 2 + ((i + 0.5 + (j % 2) * 0.4) * L) / (cols + 0.4) + (rand() - 0.5) * sp * 0.3,
-        y: ((j + 0.5) * H) / rows + (rand() - 0.5) * sp * 0.3,
-        z: rand() * 0.07,
-        r: sp * (leaf ? 0.55 : 0.62 + rand() * 0.25),
-        ci: leaf ? 2 : rand() < 0.55 ? 0 : 1,
-      });
+      const x = -L / 2 + ((i + 0.5 + (j % 2) * 0.4) * L) / (cols + 0.4) + (rand() - 0.5) * sp * 0.3;
+      const y = ((j + 0.5) * H) / rows + (rand() - 0.5) * sp * 0.3;
+      const n: [number, number, number] = [(rand() - 0.5) * 0.7, (rand() - 0.5) * 0.7, 1];
+      const green = rand() < 0.16;
+      out.push({ x, y, z: 0.03 + rand() * 0.06, r: sp * (green ? 0.7 : 0.64 + rand() * 0.2), kind: green ? 'leaf' : mixedKind(rand()), ci: green ? 2 : rand() < 0.55 ? 0 : 1, n });
+      // foliage behind, so no backing board shows through
+      out.push({ x: x + sp * 0.45, y: y + sp * 0.4, z: 0.015, r: sp * (0.55 + rand() * 0.2), kind: 'leaf', ci: 2, n: [0, 0, 1] });
+      if (rand() < 0.14) out.push({ x: x - sp * 0.4, y: y + sp * 0.35, z: 0.07, r: sp * 0.42, kind: 'filler', ci: 3, n: [0, 0, 1] });
     }
   return out;
 }
@@ -90,8 +124,8 @@ registerDecor({
   params: [pNum('height', 'Height', 1.2, 4, 0.1, 2.5, ' m'), pNum('spacing', 'Bloom size / spacing', 0.12, 0.3, 0.01, 0.18, ' m'), ...FLOWER_PARAMS],
   render: (item) => (
     <group>
-      <Box p={[0, num(item, 'height') / 2, -0.02]} s={[Math.max(1, item.span[0]) + 0.1, num(item, 'height') + 0.1, 0.05]} c="#2f5d34" r={0.95} />
-      <Mass pts={wallPts(item)} colors={flowerColors(item)} low rough={0.85} metal={0} />
+      <Box p={[0, num(item, 'height') / 2, -0.03]} s={[Math.max(1, item.span[0]) + 0.02, num(item, 'height'), 0.05]} c="#1f3d22" r={0.95} />
+      <Blooms blooms={wallBlooms(item)} colors={[...flowerColors(item), '#f6f4ea']} />
     </group>
   ),
   quote: (item) => {
@@ -106,25 +140,33 @@ registerDecor({
 function StandView({ item }: { item: SceneItem }) {
   const h = num(item, 'height');
   const R = num(item, 'size');
-  const pts = useMemo<Pt[]>(() => {
+  const blooms = useMemo<Bloom[]>(() => {
     const rand = rng(item.id);
-    const out: Pt[] = [];
-    for (let i = 0; i < 90; i++) {
-      const a = rand() * Math.PI * 2;
-      const e = Math.acos(rand());
-      const rad = R * (0.55 + 0.45 * rand());
-      const leaf = rand() < 0.3;
-      out.push({ x: Math.sin(e) * Math.cos(a) * rad, y: h + 0.1 + Math.cos(e) * rad * 0.8, z: Math.sin(e) * Math.sin(a) * rad, r: leaf ? 0.06 : 0.07 + rand() * 0.06, ci: leaf ? 2 : rand() < 0.5 ? 0 : 1 });
+    const out: Bloom[] = [];
+    const dome = (i: number, count: number, rad: number, kind: Bloom['kind'], size: number, ci: number) => {
+      // spread evenly over the top of a ball
+      const a = i * 2.399963 + rand() * 0.4;
+      const up = 1 - (i + 0.5) / count;
+      const flat = Math.sqrt(1 - up * up);
+      const n: [number, number, number] = [Math.cos(a) * flat, up + 0.15, Math.sin(a) * flat];
+      out.push({ x: n[0] * rad, y: h + 0.14 + up * rad * 0.85, z: n[2] * rad, r: size, kind, ci, n });
+    };
+    for (let i = 0; i < 46; i++) dome(i, 46, R * 0.78, mixedKind(rand()), R * (0.19 + rand() * 0.07), rand() < 0.5 ? 0 : 1);
+    for (let i = 0; i < 40; i++) dome(i, 40, R * 0.72, 'leaf', R * (0.2 + rand() * 0.08), 2);
+    for (let i = 0; i < 14; i++) dome(i, 14, R * 0.95, 'filler', R * 0.13, 3);
+    // a few trailing sprigs over the rim
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      out.push({ x: Math.cos(a) * R * 0.7, y: h + 0.02 - rand() * 0.14, z: Math.sin(a) * R * 0.7, r: R * 0.22, kind: 'leaf', ci: 2, n: [Math.cos(a), -0.6, Math.sin(a)] });
     }
     return out;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item.id, h, R]);
   return (
     <group>
       <Cyl p={[0, 0.03, 0]} r={0.22} h={0.06} c={str(item, 'standColor')} m={0.6} rough={0.35} />
       <Cyl p={[0, h / 2, 0]} r={0.05} h={h} c={str(item, 'standColor')} m={0.6} rough={0.35} />
       <Cyl p={[0, h, 0]} r={0.12} rt={0.28} h={0.14} c={str(item, 'standColor')} m={0.6} rough={0.35} />
-      <Mass pts={pts} colors={flowerColors(item)} low rough={0.85} metal={0} />
+      <Blooms blooms={blooms} colors={[...flowerColors(item), '#f6f4ea']} />
     </group>
   );
 }
@@ -149,6 +191,35 @@ registerDecor({
 });
 
 // ---------- hanging garland curtain (line) ----------
+
+function curtainBlooms(item: SceneItem): { blooms: Bloom[]; strings: number[] } {
+  const rand = rng(item.id + 'dress');
+  const H = num(item, 'height');
+  const blooms: Bloom[] = [];
+  const bottom = new Map<string, number>();
+  for (const p of curtainPts(item)) {
+    const n: [number, number, number] = [(rand() - 0.5) * 1.6, (rand() - 0.3) * 0.8, rand() < 0.5 ? 1 : -1];
+    blooms.push({ x: p.x, y: p.y, z: p.z, r: p.r * 1.02, kind: 'marigold', ci: p.ci ?? 0, n });
+    const key = p.x.toFixed(1);
+    bottom.set(key, Math.min(bottom.get(key) ?? H, p.y));
+    // a mango-leaf tuft now and then
+    if (rand() < 0.07) blooms.push({ x: p.x, y: p.y - 0.035, z: p.z, r: 0.06, kind: 'leaf', ci: 2, n: [0, -1, 0] });
+  }
+  const strings: number[] = [];
+  for (const [x, y] of bottom) strings.push(Number(x), H, 0, Number(x), y, 0);
+  return { blooms, strings };
+}
+
+function CurtainView({ item }: { item: SceneItem }) {
+  const { blooms, strings } = useMemo(() => curtainBlooms(item), [item]);
+  return (
+    <group>
+      <Box p={[0, num(item, 'height') + 0.03, 0]} s={[Math.max(1, item.span[0]) + 0.1, 0.05, 0.05]} c="#6a4a2a" r={0.7} />
+      <Lines pts={strings} color="#8a7a52" />
+      <Blooms blooms={blooms} colors={[str(item, 'flower1'), str(item, 'flower2'), '#3f7d3a']} />
+    </group>
+  );
+}
 
 function curtainPts(item: SceneItem): Pt[] {
   const L = Math.max(1, item.span[0]);
@@ -182,12 +253,7 @@ registerDecor({
     pColor('flower1', 'Marigold', '#ff8f1f'),
     pColor('flower2', 'Yellow', '#ffc61a'),
   ],
-  render: (item) => (
-    <group>
-      <Box p={[0, num(item, 'height') + 0.03, 0]} s={[Math.max(1, item.span[0]) + 0.1, 0.05, 0.05]} c="#6a4a2a" r={0.7} />
-      <Mass pts={curtainPts(item)} colors={[str(item, 'flower1'), str(item, 'flower2')]} low rough={0.9} metal={0} />
-    </group>
-  ),
+  render: (item) => <CurtainView item={item} />,
   quote: (item) => [{ label: `Marigold strands x ${Math.max(2, Math.floor(Math.max(1, item.span[0]) / num(item, 'gap')) + 1)}`, amount: Math.max(2, Math.floor(Math.max(1, item.span[0]) / num(item, 'gap')) + 1) * 3.2 }],
   summary: (item) => `${item.span[0].toFixed(1)} m wide, strands ${num(item, 'strandLength').toFixed(1)} m`,
 });

@@ -1,0 +1,6 @@
+# downloaded models, Python environment and temporary files: large, never committed
+.venv/
+models/
+ollama/
+tmp/
+__pycache__/

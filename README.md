@@ -18,16 +18,18 @@ npm run build
 
 ## What the manager can do
 
-1. **Pick the venue.** Without a scan, a placeholder hall (30 x 20 m) stands in, with a building outside it:
-   forecourt, path, compound wall and gate, a front door with a portico, and a name board. With a real scan,
-   the scan replaces the placeholder (see "Using a real scan").
-2. **Design by category.** The left panel has one tab per category, and each tab shows only that category's variants:
+1. **Pick the venue.** Build the real hall from its measurements (see "Hall from measurements"). Until then a demo
+   building (30 x 20 m) stands in, with a forecourt, path, compound wall and gate. A real scan replaces either one
+   while it is loaded (see "Using a real scan").
+2. **Design by category.** "+ Add items" opens a panel with one tab per category, and each tab shows only that
+   category's variants:
 
    | Tab | Variants |
    |---|---|
-   | Stages | Platform stage, Round stage, Runway / ramp, Mandap, LED screen stage, Sweetheart stage |
+   | Indian | Marigold toran gate, Rangoli, Brass lamps, Kalash pots, Urli, Banana plants, Decorated umbrellas, Hanging lanterns, Patterned carpet, Pandal ceiling drapes |
+   | Stages | Platform stage, Round stage, Runway / ramp, Mandap, LED screen stage, Sweetheart stage, Royal jharokha stage, Flower swing (jhoola) |
    | Balloons | Arch, Garland, Column, Bunch, Wall, Heart / ring |
-   | Seating | Round table, Chair rows, Banquet table, Lounge set, Cocktail table |
+   | Seating | Round table, Chair rows, Banquet table, Lounge set, Cocktail table, Floor seating (baithak) |
    | Florals | Floral arch, Floral wall, Flower stand, Marigold curtain |
    | Lights & Drapes | Fairy lights, Drape curtain, Uplighters |
    | Entrance & Outdoor | Red carpet, Welcome sign (your own text), Entrance gate, Lamp posts, Planter row |
@@ -35,21 +37,67 @@ npm run build
    Each card says how it is placed: click once (point), drag a line, or drag a rectangle. Drag a card into the scene,
    or click it and then click or drag where it should go. Every item has its own style panel (size, colours, density,
    seat count, text) and adds to the estimate.
-3. **Look from every side.** The bar under the scene has Front, Back, Left, Right, Top and Entrance, plus a plan view
-   that can focus on the hall or on the entrance and outside. "See through walls" ghosts the walls while designing.
-4. **Walk in.** "Walk in" starts at the entrance (outside, looking at the door) and lets you walk in with W A S D or
-   the arrow keys (Shift runs), drag to look, scroll to zoom. Walls, the portico columns and the edge of the world stop you.
-5. **Sit in a chair.** Walking, click any chair and you are seated there, looking at the stage (drag to look around,
-   scroll to zoom). While designing, switch on "Sit in a chair" (or double-click a chair), then click. Chair rows,
-   round tables, banquet tables and the mandap's ceremony chairs are all tagged as seats (clicking was tested on chair rows).
-6. **Build a tour.** "Save current view" stores where you are looking from. The Views panel lists them: rename,
-   reorder, delete. "Tour" flies through them in order, starting with the entrance. The defaults are
-   Arrival at the gate, Entrance and forecourt, At the door, Inside the hall, Overview.
+3. **See from a spot.** The main button under the scene. Press it, then click anywhere: a chair, the floor, the
+   forecourt, the stage. You are standing there at eye level, facing the nearest stage (or facing out over the audience
+   if you click on the stage itself). Chairs seat you at 1.2 m. Drag to look around, scroll to zoom. A blue ring shows
+   where a click will put you. While walking, clicking the floor moves you there (never through a wall).
+4. **Walk in from the entrance.** Starts outside at the entrance, looking at the door. W A S D or the arrow keys move
+   you (Shift runs). Walls, the portico columns and the edge of the world stop you.
+5. **Views** (a drop-down): Front, Back, Left, Right, From above (plan view, with a Hall / Outside too choice),
+   Entrance and "See through walls".
+6. **Preview** (top bar). The editing tools disappear and the camera shows the arrangement on its own, with captions:
+   the whole hall, the floor plan with measurements, arrival, walking in, the stage, a guest's view, the view from the
+   stage and the photo spot (only the views the design has something for). Play, pause, step or jump to a view; arrow
+   keys and space work too; Esc leaves. A card lists the chairs, stage, decor and demo price, and the price or the whole
+   card can be hidden.
 7. **Undo, autosave, save and open** a design as JSON (items, saved views and entrance are all kept).
+
+The screen starts with only the hall: the catalogue ("+ Add items") and the hall set-up ("Hall") open on demand, the
+right panel appears when an item is selected (or when the price is clicked), and Save, Open, Clear and settings are
+under "More". Add `?stats` to the address to see frame rate and draw calls.
+
+## Directions and compass
+
+- The compass at the top right turns with the view. Click it to say which way the hall faces: "stand at the main door,
+  looking into the hall, which way are you facing?". The Plan view then names every wall (North wall, East wall...).
+- "Plan an event" asks which side the stage should be on. On a side wall, the seating turns to face it, a walkway is
+  left from the main door to the aisle, entrance decor stays at the door, and the preview views follow the stage.
+- The main door's own wall is refused, and a hall with a built-in stage keeps it where it is.
+- For a new hall from the planner, the door is put opposite the stage.
+- A design brief (`src/planner/brief.ts`) takes the same request as data, e.g. mandap facing east, photo wall on the
+  north side. It is the input the voice agent will produce (see `docs/ai-agent-plan.md`).
+
+## Event decor planner
+
+"Plan an event" (top bar) asks one question at a time: event type, hall size (presets, typed measurements or the hall
+already built), stage type, seating style, number of guests, traditional Indian touches, flowers, lights, entrance,
+balloons, colour theme and the welcome sign text. Event types include Haldi, Mehendi and Sangeet; each one has its own
+Indian starting choices pre-ticked, and most colour themes are Indian palettes. It then generates the whole design, which the manager edits like any other.
+
+- Rule-based, not a language model: free, no API key, the same answers give the same layout. An AI model could later
+  fill in the answers from a typed or spoken request.
+- Tells the manager how many guests fit before they choose, and says when something does not fit.
+- Keeps chairs out of walls, pillars and the stage, and photo walls away from doors.
+- Generating replaces the current design (Undo restores the items; a hall changed by the planner is not undone).
+- Code: `src/planner/generate.ts` (the layout rules) and `Planner.tsx` (the questions).
+
+## Hall from measurements
+
+"Hall" (top bar), "Your hall": **Enter measurements** (size, doors, windows, pillars, fixed stage), **Load venue file**, or
+**Sample hall**. The format is `docs/sample-venue-pack/venue.json`; `docs/sample-venue-pack/capture-guide.html` shows
+what to measure and photograph.
+
+- 3D: walls with door and window openings, pillars, the fixed stage, floor, and a ceiling in the preview views.
+- **Plan** view is a to-scale drawing: hall width and length, named doors and windows, pillar positions, stage size.
+  Selecting an item shows its distance from the left wall and from the entrance wall.
+- Walking goes through doors only and stops at walls and pillars. Items and views on the fixed stage sit on top of it.
+- The price panel counts the chairs in the design. The hall is saved with the design.
+- Editing the measurements rebuilds the hall: placed items stay where they were, saved views and entrance are reset.
+- Not yet: wall and floor photo textures, L-shaped or other non-rectangular halls, balconies, ramps and steps.
 
 ## Using a real scan
 
-The scan must already be a Gaussian splat file (`.ply`, `.spz`, `.splat` or `.ksplat`). The Venue tab walks the
+The scan must already be a Gaussian splat file (`.ply`, `.spz`, `.splat` or `.ksplat`). The Hall panel walks the
 manager through it:
 
 1. **Load scan** (or **Try sample**).
@@ -67,28 +115,71 @@ The scan renderer (Spark, 2.7 MB) is loaded only when a scan is opened, so the e
 
 Getting from a drone video to a splat file is a separate job: see `pipeline/README.md`.
 
-## Checked in the in-app browser (software GPU)
+## Video for a client
+
+Press **▶ Preview**, then **⬇ Save video**. The preview plays once and is saved as a 1920 x 1080 file (MP4 in Chrome and
+Edge) with a title card, captions and a list of what is included. Prices are left out. It takes about a minute; keep the
+window in front while it records.
+
+## How the decor looks
+
+Everything is generated in code, so there are no model or photo files to download or license.
+
+- Flowers (`src/decor/flowers.tsx`): petal-built roses, carnations, daisies, marigolds, leaves and baby's breath. Heads
+  under 8.5 cm use a lighter copy.
+- Balloons (`src/decor/balloons.tsx`): glossy latex shape with a knot; arches and garlands get small accent balloons
+  that are not counted in the price.
+- Cloth (`src/decor/fabric.tsx`): pleated curtains and swags on the mandap and platform stage.
+- Furniture (`src/decor/furniture.tsx`): Chiavari chairs, draped tables, plates, glasses and flower centrepieces.
+
+These are stylised 3D shapes, not photographs of the decorator's own stock.
+
+## Checked in the in-app browser
 
 Passed:
 - All 29 decor types place without errors; each tab lists only its own category.
-- The Left button flies to the right pose (and a fly-to behind the hall works); Sit in a chair (toggle, then click) seats the camera at 1.2 m facing the
-  mandap; Stand up returns to walking; W moves the camera; the door gap, front wall, side wall, portico column and
-  world edge give the expected walk/blocked results.
+- "See from a spot": the blue ring follows the pointer over the floor; clicking a floor spot in the hall put the camera
+  at that spot at 1.7 m, facing the mandap. While walking, clicking the floor moved the camera there and kept the way it
+  faced; trying to jump through the front, back or side wall was refused.
+- Earlier checks: the Left view flies to the
+  right pose (and a fly-to behind the hall works); a chair click seats the camera at 1.2 m facing the mandap; W moves the
+  camera; the door gap, walls, portico column and world edge give the expected walk/blocked results.
 - Walk start at the entrance, the door, and the inside of the hall render as expected, with the decor in place.
-- Tour starts and moves through the saved views, with the on-screen "Tour 1 of 5" label.
+- Preview, with a 200-guest wedding and a 5 x 4 m birthday: all eight views, automatic advance, jumping, Esc, the
+  floor plan clear of the card and controls, and an empty demo building (four views). "+ Add items", "Hall", the price
+  list and "More" open and close.
 - Sample scan: loads and renders (47,102 splats); the two-point tool measured the 1.3 m door as 1.28 m; entering 2.6 m
   set the scale to 2.034; decor placed in the scanned hall renders correctly, and seat view and plan view work there.
 - `npm run typecheck` and `npm run build` pass.
+- Directions: with the stage on the default wall, 400 layouts are identical to before. 750 side-stage layouts (5 hall
+  sizes, 3 sides, 5 stages, 5 seating styles, 2 guest counts) kept seating inside the hall, facing the stage and clear of
+  the walkway. Mandap on a side wall checked by eye in the plan view and preview. Not checked: halls with windows and
+  pillars at an angle to the stage, other stage types on a side wall by eye, and a real phone compass (not built).
+- Indian designs: wedding, reception, haldi and mehendi generated and looked at in the browser. 630 layouts (7 hall
+  sizes, 6 stages, 5 seating styles, 3 guest counts) built without errors and with floor seating inside the hall. A
+  180-guest wedding with every Indian item (62 items) held 60 fps on the RTX 5050 laptop. Not checked: the Indian items
+  dragged in by hand, haldi or mehendi in a small room, and the sangeet, engagement and pandal-in-a-low-hall cases by eye.
+- Video: a 200-guest wedding was recorded in the in-app browser (55 s, 1920 x 1080 MP4, 62 MB) and played back. The
+  button's own download step and Cancel have not been tried.
+- Planner: 1,120 generated layouts (8 hall sizes, 4 seating styles, 7 stage choices, 5 guest counts) with no seat
+  outside the hall, inside a pillar or overlapping another, and seat counts matching. A wedding for 200 was generated by
+  clicking through the questions. This check covers chairs, not whether balloons or flowers touch each other.
+- Hall from measurements, with the sample hall: 3D and Plan views; loading the venue file; a saved design reopens with
+  its hall; typing a smaller hall into the form, including the error for a door that does not fit; placing an item on
+  the fixed stage by clicking it; seat view; walking in through the main door, also when started from Plan view;
+  pillars and walls block; 96 chairs counted; a sample scan loaded and removed returns to the hall.
 
 Not tested yet:
-- The Front, Back, Right, Top and Entrance buttons individually; the tour running to the end after the latest fix.
-- Rename, reorder, delete and Save current view in the Views panel; editing the Welcome sign text.
+- The Front, Back, Right, From above and Entrance items in "Views" one by one; "See from a spot" from the plan view and
+  on a scan; clicking a stage or table with it.
+- Preview on a scan or on a phone-sized screen; hiding the price; editing the Welcome sign text; snap and the
+  person-for-scale setting under "More".
 - Flip, turn, floor and Mark-the-entrance tools; Redo, Duplicate, Delete, Rotate gizmo; Save and Open buttons with views.
 - A **real** scan, and how real pillars hide decor behind them (Spark draws splats after solid objects, so this should
   work, but it needs a real scan to confirm).
-- Real-GPU speed, phones and tablets. In the software-rendered pane, an empty scene runs at 90 to 140 fps, but a full
-  17-item wedding layout (about 420 draw calls, 300k triangles) was too slow to judge. A real GPU should be far faster,
-  but check this before showing a client on a phone.
+- Phones, tablets (touch controls do not exist yet) and computers without a dedicated graphics card. On the RTX 5050
+  laptop a 200-guest wedding with round tables (47 items, up to 1.9 million triangles, 630 draw calls) ran at 39 to 54
+  fps in the in-app browser.
 
 ## How the code maps to the architecture
 
@@ -98,7 +189,9 @@ Not tested yet:
 | Decor types are plug-ins with a category | `src/decor/registry.ts` defines the contract; each type lives in `src/decor/types/` |
 | Every change is recorded, so undo, redo and (later) server sync and an AI assistant share one path | `src/scene/store.ts` |
 | Venue: building, ground, sky, trees | `src/editor/Venue.tsx` |
-| View modes, cameras, walking, tour | `src/editor/Viewport.tsx`, `CameraRigs.tsx`, `ViewBar.tsx`, `ViewsPanel.tsx` |
+| Hall from measurements: data and checks, 3D and plan drawing, form | `src/venue/hall.ts`, `src/editor/CustomHall.tsx`, `HallForm.tsx` |
+| View modes, cameras, walking | `src/editor/Viewport.tsx`, `CameraRigs.tsx`, `ViewBar.tsx` |
+| Preview: which views, captions, summary | `src/present/` |
 | Scan loading and calibration | `src/scan/` (Spark renderer is lazy-loaded) |
 | Pricing computed from the scene | each type's `quote()` |
 
@@ -112,6 +205,8 @@ Not tested yet:
 It then appears under its category tab, can be placed and styled, and is included in the estimate.
 
 ## Not built yet
+
+For the full list of gaps and the plan to turn this into a SaaS product, see `docs/saas-plan.md`.
 
 - The video-to-3D pipeline as a running service (see `pipeline/README.md` for the plan; it has not been run).
 - Hiding decor behind real pillars: relies on splat draw order, not yet tried on a real scan. A proxy mesh is the fallback.
@@ -133,5 +228,5 @@ It then appears under its category tab, can be placed and styled, and is include
 - **Dev handles:** in `npm run dev` only, `window.__editor`, `window.__decor` and `window.__three` expose the store, the
   decor list and the renderer for debugging. They are not in the production build.
 - The preview launcher config is at `../.claude/launch.json` (repo root). Delete it if you move this folder.
-#   E v e n t - M a n g e r  
- 
+# Event-Manger
+

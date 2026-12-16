@@ -1,7 +1,8 @@
 import { getDecor, type ParamSpec } from '../decor/registry';
 import { money } from '../decor/util';
 import { useEditor } from '../scene/store';
-import { ViewsPanel } from './ViewsPanel';
+import { seatPositions } from '../present/stops';
+import { useUi } from '../ui';
 
 function ParamControl({ spec, value, onChange }: { spec: ParamSpec; value: number | string; onChange: (v: number | string) => void }) {
   if (spec.kind === 'number') {
@@ -55,6 +56,8 @@ export function Inspector() {
   const duplicate = useEditor((s) => s.duplicate);
   const select = useEditor((s) => s.select);
 
+  const gizmo = useEditor((s) => s.gizmo);
+  const setGizmo = useEditor((s) => s.setGizmo);
   const item = items.find((i) => i.id === selectedId);
   const type = item ? getDecor(item.typeId) : undefined;
 
@@ -65,12 +68,34 @@ export function Inspector() {
   });
   const grand = quotes.reduce((s, q) => s + q.total, 0);
 
+  const seats = item ? 0 : seatPositions(items).length;
+  const close = () => (select(null), useUi.getState().set({ list: false }));
+
   return (
     <aside className="inspector">
-      <h2>{item && type ? type.name : 'Properties'}</h2>
+      <div className="panel-head">
+        <h2>{item && type ? type.name : 'Items and price'}</h2>
+        <button onClick={close} aria-label="Close panel">✕</button>
+      </div>
       {item && type ? (
         <>
           <p className="muted">{type.summary(item)}</p>
+          <div className="seg">
+            <button className={gizmo === 'translate' ? 'on' : ''} onClick={() => setGizmo('translate')}>Move (W)</button>
+            <button className={gizmo === 'rotate' ? 'on' : ''} onClick={() => setGizmo('rotate')}>Rotate (E)</button>
+          </div>
+          <h3>Style</h3>
+          <div className="group">
+            {type.params.map((p) => (
+              <ParamControl key={p.key} spec={p} value={item.params[p.key] ?? p.default} onChange={(v) => updateParam(item.id, p.key, v)} />
+            ))}
+          </div>
+          <div className="row">
+            <button onClick={() => duplicate(item.id)}>Duplicate</button>
+            <button className="danger" onClick={() => remove(item.id)}>Delete</button>
+          </div>
+          <details className="fold">
+            <summary>Exact position and size</summary>
           <div className="group">
             <label className="field">
               <span>Position X</span>
@@ -102,24 +127,12 @@ export function Inspector() {
               </label>
             )}
           </div>
-          <h3>Style</h3>
-          <div className="group">
-            {type.params.map((p) => (
-              <ParamControl key={p.key} spec={p} value={item.params[p.key] ?? p.default} onChange={(v) => updateParam(item.id, p.key, v)} />
-            ))}
-          </div>
-          <div className="row">
-            <button onClick={() => duplicate(item.id)}>Duplicate</button>
-            <button className="danger" onClick={() => remove(item.id)}>Delete</button>
-          </div>
+          </details>
         </>
       ) : (
-        <p className="muted">Click anything you placed to change its size, position and style. To see the venue as a guest would, press "See from a spot" under the scene and click anywhere.</p>
-      )}
-
-      <ViewsPanel />
-
-      <h3>Estimate (demo prices)</h3>
+        <>
+          {seats > 0 && <p className="muted">Chairs in the design: {seats}</p>}
+          <h3>Estimate (demo prices)</h3>
       {quotes.length === 0 && <p className="muted">Nothing placed yet.</p>}
       <ul className="quote">
         {quotes.map((q) => (
@@ -133,6 +146,8 @@ export function Inspector() {
         <span>Total</span>
         <strong>{money(grand)}</strong>
       </div>
+        </>
+      )}
     </aside>
   );
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { ThreeEvent } from '@react-three/fiber';
 import type { Entrance } from '../scene/schema';
+import { WALL_NAMES, WALL_T, mainDoorX, stageRect, wallFrame, wallLength, planToWorld, type HallSpec } from '../venue/hall';
 
 // Small bridges between the React UI (outside the 3D canvas) and the 3D scene (inside it),
 // plus the venue geometry that the camera, walking and placement all agree on.
@@ -9,7 +10,7 @@ import type { Entrance } from '../scene/schema';
 export const HALL = { w: 30, d: 20, h: 6 };
 /** The front (entrance) wall is at z = +d/2; the door is centred in it. */
 export const DOOR = { w: 2.6, h: 2.7 };
-/** Everything a manager may place: the building, the forecourt, the path and the gate. */
+/** Everything a manager may place: the building, the forecourt, the path and the gate. Grows with a large custom hall. */
 export const WORLD = { minX: -45, maxX: 45, minZ: -30, maxZ: 66 };
 
 export const DEFAULT_ENTRANCE: Entrance = { pos: [0, 34], yaw: 0 };
@@ -32,12 +33,31 @@ export const camLive: { pos: [number, number, number]; target: [number, number, 
 export const snapTo =(v: number, step: number) => (step > 0 ? Math.round(v / step) * step : v);
 
 /** What the camera may walk on. With a scan loaded this becomes the scan's footprint (no walls known). */
-export const venue: { scanBounds: { minX: number; maxX: number; minZ: number; maxZ: number } | null } = { scanBounds: null };
+export const venue: { scanBounds: { minX: number; maxX: number; minZ: number; maxZ: number } | null; hall: HallSpec | null } = { scanBounds: null, hall: null };
+
+/** Switch between the placeholder building (null) and a hall built from measurements. */
+export function setVenueHall(hall: HallSpec | null) {
+  venue.hall = hall;
+  const w = hall ? hall.size.width : 0;
+  const l = hall ? hall.size.length : 0;
+  WORLD.minX = -Math.max(45, w / 2 + 15);
+  WORLD.maxX = -WORLD.minX;
+  WORLD.minZ = -Math.max(30, l / 2 + 15);
+  WORLD.maxZ = Math.max(66, l / 2 + 25);
+}
+
+/** Height of the floor at a spot: the top of the hall's fixed stage, or the ground. */
+export function floorY(x: number, z: number): number {
+  if (venue.scanBounds || !venue.hall) return 0;
+  const s = stageRect(venue.hall);
+  return s && x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ ? s.height : 0;
+}
 
 /** Footprint used to frame the side views: the scan when there is one, else the placeholder hall. */
 export function venueFrame() {
   const b = venue.scanBounds;
   if (b) return { cx: (b.minX + b.maxX) / 2, cz: (b.minZ + b.maxZ) / 2, w: b.maxX - b.minX, d: b.maxZ - b.minZ };
+  if (venue.hall) return { cx: 0, cz: 0, w: venue.hall.size.width, d: venue.hall.size.length };
   return { cx: 0, cz: 0, w: HALL.w, d: HALL.d };
 }
 
@@ -54,6 +74,7 @@ export function canWalk(x: number, z: number): boolean {
   const sb = venue.scanBounds;
   if (sb) return x > sb.minX - 25 && x < sb.maxX + 25 && z > sb.minZ - 25 && z < sb.maxZ + 25;
   if (x < WORLD.minX + 1 || x > WORLD.maxX - 1 || z < WORLD.minZ + 1 || z > WORLD.maxZ - 1) return false;
+  if (venue.hall) return canWalkHall(venue.hall, x, z);
   const hw = HALL.w / 2;
   const hd = HALL.d / 2;
   const nearZ = (z0: number) => Math.abs(z - z0) < WALL_HALF && Math.abs(x) <= hw + WALL_HALF;
@@ -63,6 +84,30 @@ export function canWalk(x: number, z: number): boolean {
   // the two columns holding up the entrance canopy
   for (const cx of [-2.6, 2.6]) if (Math.hypot(x - cx, z - (hd + 1.8)) < 0.25 + PLAYER_R) return false;
   return true;
+}
+
+/** Walls stop you except where there is a door; pillars stop you. */
+function canWalkHall(h: HallSpec, x: number, z: number): boolean {
+  const DOOR_MARGIN = 0.2;
+  for (const w of WALL_NAMES) {
+    const f = wallFrame(h, w);
+    const along = (x - f.origin[0]) * f.dir[0] + (z - f.origin[1]) * f.dir[1];
+    const out = (x - f.origin[0]) * f.out[0] + (z - f.origin[1]) * f.out[1];
+    if (out <= -PLAYER_R || out >= WALL_T + PLAYER_R) continue;
+    if (along <= -WALL_T - PLAYER_R || along >= wallLength(h, w) + WALL_T + PLAYER_R) continue;
+    const inDoor = h.walls[w].some((o) => o.type === 'door' && along > o.fromLeft + DOOR_MARGIN && along < o.fromLeft + o.width - DOOR_MARGIN);
+    if (!inDoor) return false;
+  }
+  return !h.pillars.some((p) => {
+    const [px, pz] = planToWorld(h, p.x, p.y);
+    return Math.abs(x - px) < p.size / 2 + PLAYER_R && Math.abs(z - pz) < p.size / 2 + PLAYER_R;
+  });
+}
+
+/** Where guests arrive for a custom hall: just outside the main door, or just inside the entrance wall. */
+export function hallEntrance(h: HallSpec): Entrance {
+  const x = mainDoorX(h);
+  return x === null ? { pos: [0, h.size.length / 2 - 1], yaw: 0 } : { pos: [x, h.size.length / 2 + 3], yaw: 0 };
 }
 
 /** True when you could walk in a straight line from one floor point to another without crossing a wall. */

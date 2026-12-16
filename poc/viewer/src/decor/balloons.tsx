@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { rng } from './util';
+import type { Pt } from './parts';
 
 // Balloon arrangements are generated from a curve + a few numbers, then drawn as ONE instanced mesh.
 // That keeps a 400-balloon arch to a single draw call and a few bytes in the saved design.
@@ -34,6 +35,49 @@ export function pathLength(s: BalloonShape): number {
 export const balloonCount = (s: BalloonShape, density: number) =>
   Math.max(1, Math.round(pathLength(s) * density));
 
+let shared: { geo: THREE.BufferGeometry; mat: THREE.MeshPhysicalMaterial } | null = null;
+/** A latex balloon: slightly pear-shaped, with its knot underneath, and glossy. Radius 1. */
+function latex() {
+  if (shared) return shared;
+  const profile = [
+    [0, -1.14], [0.075, -1.135], [0.05, -1.09], [0.04, -1.04], // knot
+    [0.22, -0.97], [0.46, -0.86], [0.68, -0.68], [0.86, -0.45], [0.97, -0.17], [1, 0.12],
+    [0.95, 0.42], [0.82, 0.66], [0.6, 0.85], [0.33, 0.96], [0, 1],
+  ].map(([x, y]) => new THREE.Vector2(x, y));
+  const geo = new THREE.LatheGeometry(profile, 16);
+  const mat = new THREE.MeshPhysicalMaterial({ roughness: 0.32, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.12, envMapIntensity: 1.25 });
+  shared = { geo, mat };
+  return shared;
+}
+
+/** Balloons at given places (columns, walls, hearts, gates). */
+export function BalloonMass({ pts, colors }: { pts: Pt[]; colors: string[] }) {
+  const ref = useRef<THREE.InstancedMesh>(null!);
+  const colorKey = colors.join(',');
+  const { geo, mat } = latex();
+  useLayoutEffect(() => {
+    const m = ref.current;
+    const rand = rng(colorKey + pts.length);
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    const mx = new THREE.Matrix4();
+    const pal = colorKey.split(',').map((c) => new THREE.Color(c));
+    const c = new THREE.Color();
+    pts.forEach((p, i) => {
+      // no balloon hangs quite straight
+      q.setFromEuler(e.set((rand() - 0.5) * 0.6, rand() * Math.PI * 2, (rand() - 0.5) * 0.6));
+      mx.compose(new THREE.Vector3(p.x, p.y, p.z), q, new THREE.Vector3(p.r * 1.03, p.r * (p.sy ?? 1.15), p.r * 1.03));
+      m.setMatrixAt(i, mx);
+      m.setColorAt(i, c.copy(pal[(p.ci ?? i) % pal.length]).offsetHSL(0, 0, (rand() - 0.5) * 0.05));
+    });
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    m.computeBoundingSphere();
+    m.computeBoundingBox();
+  }, [pts, colorKey]);
+  return <instancedMesh key={pts.length} ref={ref} args={[geo, mat, Math.max(1, pts.length)]} count={pts.length} castShadow />;
+}
+
 interface Props extends BalloonShape {
   density: number;
   size: number;
@@ -54,17 +98,37 @@ export function Balloons({ shape, length, height, sag, density, size, spread, co
     const matrices: THREE.Matrix4[] = [];
     const cols: THREE.Color[] = [];
     const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
     for (let i = 0; i < count; i++) {
       const t = (i + rand()) / count;
       const [x, y] = curveAt(s, t);
-      const r = size * (0.85 + 0.3 * rand());
+      // an organic arrangement mixes sizes: some small fillers, a few big ones
+      const mix = rand();
+      const r = size * (mix < 0.22 ? 0.62 + 0.12 * rand() : mix > 0.85 ? 1.2 + 0.15 * rand() : 0.88 + 0.22 * rand());
       const px = x + (rand() - 0.5) * 2 * spread;
       const py = Math.max(r, y + (rand() - 0.5) * 2 * spread);
       const pz = (rand() - 0.5) * 2 * spread;
-      matrices.push(new THREE.Matrix4().compose(new THREE.Vector3(px, py, pz), q, new THREE.Vector3(r, r * 1.18, r)));
+      // tied in clusters, so they point every way
+      q.setFromEuler(e.set((rand() - 0.5) * 2.4, rand() * Math.PI * 2, (rand() - 0.5) * 2.4));
+      matrices.push(new THREE.Matrix4().compose(new THREE.Vector3(px, py, pz), q, new THREE.Vector3(r * 1.03, r * 1.16, r * 1.03)));
       cols.push(palette[Math.floor(rand() * palette.length)]);
     }
-    return { count, matrices, cols };
+    // small accent balloons tucked into the gaps, as a decorator would; they are not priced
+    const fillers = Math.round(count * 0.9);
+    for (let i = 0; i < fillers; i++) {
+      const t = (i + rand()) / fillers;
+      const [x, y] = curveAt(s, t);
+      const r = size * (0.42 + 0.22 * rand());
+      const a = rand() * Math.PI * 2;
+      const d = spread * (0.7 + 0.5 * rand()) + size * 0.35;
+      // ring them around the curve so they show on the outside
+      const px = x + Math.cos(a) * d * (shape === 'arch' ? Math.abs(Math.cos(Math.PI * t)) : 0.3);
+      const py = Math.max(r, y + Math.cos(a) * d * (shape === 'arch' ? Math.sin(Math.PI * t) : 1));
+      q.setFromEuler(e.set((rand() - 0.5) * 2.4, rand() * Math.PI * 2, (rand() - 0.5) * 2.4));
+      matrices.push(new THREE.Matrix4().compose(new THREE.Vector3(px, py, Math.sin(a) * d), q, new THREE.Vector3(r, r * 1.12, r)));
+      cols.push(palette[Math.floor(rand() * palette.length)]);
+    }
+    return { total: count + fillers, matrices, cols };
   }, [shape, length, height, sag, density, size, spread, colorKey, seed]);
 
   useLayoutEffect(() => {
@@ -80,9 +144,6 @@ export function Balloons({ shape, length, height, sag, density, size, spread, co
   }, [data]);
 
   return (
-    <instancedMesh key={data.count} ref={ref} args={[undefined, undefined, data.count]} castShadow>
-      <sphereGeometry args={[1, 16, 12]} />
-      <meshStandardMaterial roughness={0.25} metalness={0.05} />
-    </instancedMesh>
+    <instancedMesh key={data.total} ref={ref} args={[latex().geo, latex().mat, data.total]} castShadow />
   );
 }

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { RoundedBox } from '@react-three/drei';
 
 // Tiny building blocks shared by the decor types, so each type stays short and readable.
 
@@ -15,8 +16,16 @@ interface BoxProps {
   ei?: number;
   cast?: boolean;
   rot?: V3;
+  /** rounded corner radius, for cushions and upholstery */
+  round?: number;
 }
-export function Box({ p = [0, 0, 0], s, c, r = 0.7, m = 0, e, ei = 1, cast = true, rot }: BoxProps) {
+export function Box({ p = [0, 0, 0], s, c, r = 0.7, m = 0, e, ei = 1, cast = true, rot, round }: BoxProps) {
+  if (round)
+    return (
+      <RoundedBox args={s} radius={round} smoothness={3} position={p} rotation={rot} castShadow={cast} receiveShadow>
+        <meshStandardMaterial color={c} roughness={r} metalness={m} />
+      </RoundedBox>
+    );
   return (
     <mesh position={p} rotation={rot} castShadow={cast} receiveShadow>
       <boxGeometry args={s} />

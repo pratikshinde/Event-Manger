@@ -3,14 +3,22 @@ import { Inspector } from './editor/Inspector';
 import { Palette } from './editor/Palette';
 import { Toolbar } from './editor/Toolbar';
 import { Viewport } from './editor/Viewport';
-import { useEditor } from './scene/store';
+import { Planner, usePlanner } from './planner/Planner';
+import { isPreview, useEditor } from './scene/store';
 import { useScan } from './scan/scanStore';
+import { useUi } from './ui';
 
 export default function App() {
+  const presenting = useEditor((s) => s.viewMode === 'present');
+  const selected = useEditor((s) => s.selectedId !== null);
+  const panel = useUi((s) => s.panel);
+  const list = useUi((s) => s.list);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') && (el as HTMLInputElement).type !== 'range') return;
+      if (usePlanner.getState().open) return; // the planner is in front; design shortcuts wait
       const st = useEditor.getState();
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === 'z') {
@@ -22,14 +30,15 @@ export default function App() {
       } else if (e.key === 'Escape') {
         // Esc steps back one level: seat -> walking -> design; tour -> design; otherwise cancel the tool.
         if (st.viewMode === 'seat') st.standUp();
-        else if (st.viewMode === 'walk' || st.viewMode === 'tour') st.backToDesign();
+        else if (st.viewMode === 'walk' || st.viewMode === 'tour' || st.viewMode === 'present') st.backToDesign();
         else {
           st.arm(null);
           st.select(null);
           st.setSpotPick(false);
           useScan.getState().setTool(null);
+          useUi.getState().set({ list: false });
         }
-      } else if (st.viewMode === 'walk' || st.viewMode === 'seat' || st.viewMode === 'tour') {
+      } else if (isPreview(st.viewMode)) {
         return; // the keys below are design shortcuts
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && st.selectedId) {
         e.preventDefault();
@@ -41,12 +50,14 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // the viewport keeps its place in this list, so the 3D canvas is never rebuilt
   return (
-    <div className="app">
-      <Toolbar />
-      <Palette />
+    <div className={presenting ? 'app presenting' : 'app'}>
+      {!presenting && <Toolbar />}
+      {!presenting && panel && <Palette />}
       <Viewport />
-      <Inspector />
+      {!presenting && (selected || list) && <Inspector />}
+      {!presenting && <Planner />}
     </div>
   );
 }

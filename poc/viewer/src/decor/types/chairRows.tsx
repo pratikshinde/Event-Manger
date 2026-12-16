@@ -2,7 +2,8 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { registerDecor } from '../registry';
 import type { SceneItem } from '../../scene/schema';
-import { chairGeometry, num, str } from '../util';
+import { num, str } from '../util';
+import { ChairMaterials, chairGeometry } from '../furniture';
 
 // Area type: the manager drags a rectangle and it fills with rows of chairs (with optional aisles).
 // Local frame: chairs face -Z. Rotate the item to face them at the stage.
@@ -60,7 +61,7 @@ function ChairRowsView({ item }: { item: SceneItem }) {
         <meshBasicMaterial color={str(item, 'chairColor')} transparent opacity={0.12} depthWrite={false} />
       </mesh>
       <instancedMesh key={matrices.length} ref={ref} args={[geo, undefined, Math.max(1, matrices.length)]} count={matrices.length} castShadow receiveShadow userData={{ seat: true }}>
-        <meshStandardMaterial color={str(item, 'chairColor')} roughness={0.65} />
+        <ChairMaterials color={str(item, 'chairColor')} />
       </instancedMesh>
     </group>
   );

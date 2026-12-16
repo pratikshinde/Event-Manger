@@ -1,13 +1,27 @@
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { useEditor } from '../scene/store';
 import { Pop } from './Pop';
+import { usePlanner } from '../planner/Planner';
+import { startPreview } from '../present/Present';
+import { summarise } from '../present/stops';
+import { money } from '../decor/util';
+import { useUi } from '../ui';
 
+// Only what a manager reaches for all the time is on the bar; the rest is behind "More".
 export function Toolbar() {
-  const s = useEditor();
+  const items = useEditor((s) => s.items);
+  const viewMode = useEditor((s) => s.viewMode);
+  const canUndo = useEditor((s) => s.past.length > 0);
+  const canRedo = useEditor((s) => s.future.length > 0);
+  const snap = useEditor((s) => s.snap);
+  const showPerson = useEditor((s) => s.showPerson);
+  const ui = useUi();
+  const st = useEditor.getState;
   const fileRef = useRef<HTMLInputElement>(null);
+  const total = useMemo(() => summarise(items).total, [items]);
 
   const save = () => {
-    const blob = new Blob([JSON.stringify(s.toDoc(), null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(st().toDoc(), null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = 'venue-design.json';
@@ -17,7 +31,7 @@ export function Toolbar() {
 
   const load = async (file: File) => {
     try {
-      const dropped = s.load(JSON.parse(await file.text()));
+      const dropped = st().load(JSON.parse(await file.text()));
       if (dropped) alert(`${dropped} item(s) used an unknown decor type and were skipped.`);
     } catch {
       alert('That file is not a valid design.');
@@ -26,40 +40,51 @@ export function Toolbar() {
 
   return (
     <header className="toolbar">
-      <strong className="brand">Venue 3D design editor <em>PoC</em></strong>
+      <strong className="brand">Venue designer <em>PoC</em></strong>
 
-      <div className="seg">
-        <button className={s.viewMode === '3d' ? 'on' : ''} onClick={() => s.setViewMode('3d')}>3D</button>
-        <button className={s.viewMode === 'plan' ? 'on' : ''} onClick={() => s.setViewMode('plan')}>Plan</button>
-      </div>
-      <div className="seg">
-        <button className={s.gizmo === 'translate' ? 'on' : ''} onClick={() => s.setGizmo('translate')}>Move (W)</button>
-        <button className={s.gizmo === 'rotate' ? 'on' : ''} onClick={() => s.setGizmo('rotate')}>Rotate (E)</button>
-      </div>
-      <Pop label="Options">
-        <label className="inline">
-          Snap to a grid of
-          <select value={s.snap} onChange={(e) => s.setSnap(Number(e.target.value))}>
-            <option value={0}>Off</option>
-            <option value={0.1}>0.1 m</option>
-            <option value={0.25}>0.25 m</option>
-            <option value={0.5}>0.5 m</option>
-            <option value={1}>1 m</option>
-          </select>
-        </label>
-        <label className="inline">
-          <input type="checkbox" checked={s.showPerson} onChange={(e) => s.setShowPerson(e.target.checked)} />
-          Show a person for scale
-        </label>
-      </Pop>
+      <button className="plan-event" onClick={() => usePlanner.getState().set({ open: true })}>✨ Plan an event</button>
+      <button className="preview-btn" onClick={startPreview} title="See the whole arrangement, step by step">▶ Preview</button>
+
+      <span className="gap" />
+      <button className={ui.panel === 'add' ? 'on' : ''} onClick={() => ui.toggle('add')}>+ Add items</button>
+      <button className={ui.panel === 'hall' ? 'on' : ''} onClick={() => ui.toggle('hall')}>Hall</button>
 
       <span className="spacer" />
 
-      <button onClick={s.undo} disabled={!s.past.length}>Undo</button>
-      <button onClick={s.redo} disabled={!s.future.length}>Redo</button>
-      <button onClick={save}>Save</button>
-      <button onClick={() => fileRef.current?.click()}>Open</button>
-      <button className="danger" onClick={() => s.items.length && confirm('Remove everything you placed?') && s.clear()}>Clear</button>
+      <div className="seg">
+        <button className={viewMode === '3d' ? 'on' : ''} onClick={() => st().setViewMode('3d')}>3D</button>
+        <button className={viewMode === 'plan' ? 'on' : ''} onClick={() => st().setViewMode('plan')}>Plan</button>
+      </div>
+      {items.length > 0 && (
+        <button className={ui.list ? 'on' : ''} onClick={() => (st().select(null), ui.set({ list: !ui.list }))} title="Everything placed, with prices (demo)">
+          {money(total)}
+        </button>
+      )}
+      <button onClick={() => st().undo()} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+      <button onClick={() => st().redo()} disabled={!canRedo} title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
+      <Pop label="More" right>
+        {(close) => (
+          <>
+            <button onClick={() => (save(), close())}>Save design</button>
+            <button onClick={() => fileRef.current?.click()}>Open design…</button>
+            <button className="danger" onClick={() => items.length && confirm('Remove everything you placed?') && (st().clear(), close())}>Clear design</button>
+            <label className="inline">
+              Snap to a grid of
+              <select value={snap} onChange={(e) => st().setSnap(Number(e.target.value))}>
+                <option value={0}>Off</option>
+                <option value={0.1}>0.1 m</option>
+                <option value={0.25}>0.25 m</option>
+                <option value={0.5}>0.5 m</option>
+                <option value={1}>1 m</option>
+              </select>
+            </label>
+            <label className="inline">
+              <input type="checkbox" checked={showPerson} onChange={(e) => st().setShowPerson(e.target.checked)} />
+              Show a person for scale
+            </label>
+          </>
+        )}
+      </Pop>
       <input
         ref={fileRef}
         type="file"

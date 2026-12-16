@@ -1,0 +1,39 @@
+{
+  "note": "SAMPLE DATA. This hall is made up, to show what to collect for a real one.",
+  "name": "Sample Marriage Hall",
+  "units": "metres",
+  "size": { "width": 24, "length": 16, "height": 5 },
+  "convention": "Stand inside and face a wall: 'fromLeft' is measured from that wall's left corner. On the plan, x runs from the left wall and y runs from the entrance wall.",
+  "walls": {
+    "entrance": [
+      { "type": "door", "name": "Main door", "fromLeft": 10.5, "width": 3.0, "height": 2.8 }
+    ],
+    "stage": [
+      { "type": "door", "name": "Green room door", "fromLeft": 20.4, "width": 1.2, "height": 2.4 }
+    ],
+    "left": [
+      { "type": "window", "name": "Window 1", "fromLeft": 1.4, "width": 1.8, "height": 1.6, "sill": 1.0 },
+      { "type": "window", "name": "Window 2", "fromLeft": 5.0, "width": 1.8, "height": 1.6, "sill": 1.0 },
+      { "type": "window", "name": "Window 3", "fromLeft": 8.6, "width": 1.8, "height": 1.6, "sill": 1.0 },
+      { "type": "window", "name": "Window 4", "fromLeft": 12.2, "width": 1.8, "height": 1.6, "sill": 1.0 }
+    ],
+    "right": [
+      { "type": "window", "name": "Window 5", "fromLeft": 3.0, "width": 1.8, "height": 1.6, "sill": 1.0 },
+      { "type": "window", "name": "Window 6", "fromLeft": 7.0, "width": 1.8, "height": 1.6, "sill": 1.0 },
+      { "type": "door", "name": "Side exit", "fromLeft": 11.0, "width": 1.5, "height": 2.4 }
+    ]
+  },
+  "pillars": [
+    { "x": 5, "y": 4, "size": 0.5 },
+    { "x": 19, "y": 4, "size": 0.5 },
+    { "x": 5, "y": 9, "size": 0.5 },
+    { "x": 19, "y": 9, "size": 0.5 }
+  ],
+  "stage": { "x": 7, "y": 12, "width": 10, "depth": 4, "height": 0.9 },
+  "services": [
+    { "name": "Power board", "wall": "stage", "fromLeft": 2.0 },
+    { "name": "Power board", "wall": "left", "fromLeft": 7.4 },
+    { "name": "Power board", "wall": "right", "fromLeft": 9.4 }
+  ],
+  "rules": ["Keep the side exit clear", "No nails or screws in walls or pillars"]
+}

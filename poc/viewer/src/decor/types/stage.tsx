@@ -1,6 +1,7 @@
 import { registerDecor } from '../registry';
 import type { SceneItem } from '../../scene/schema';
 import { num, str } from '../util';
+import { Curtain } from '../fabric';
 
 // Area type: the manager drags a rectangle, the stage fills it.
 // Local frame: centred on the item, the backdrop sits on the -Z edge.
@@ -20,10 +21,13 @@ function StageView({ item }: { item: SceneItem }) {
         <meshStandardMaterial color="#ffd27a" emissive="#ffb347" emissiveIntensity={1.4} />
       </mesh>
       {bh > 0 && (
-        <mesh position={[0, h + bh / 2, -D / 2 + 0.1]} castShadow receiveShadow>
-          <boxGeometry args={[L, bh, 0.15]} />
-          <meshStandardMaterial color={str(item, 'backdropColor')} roughness={0.6} />
-        </mesh>
+        <group>
+          <mesh position={[0, h + bh / 2, -D / 2 + 0.06]} castShadow receiveShadow>
+            <boxGeometry args={[L, bh, 0.06]} />
+            <meshStandardMaterial color={str(item, 'backdropColor')} roughness={0.8} />
+          </mesh>
+          <Curtain width={L} height={bh} color={str(item, 'backdropColor')} position={[0, h + bh, -D / 2 + 0.19]} />
+        </group>
       )}
     </group>
   );

@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { useEditor } from '../scene/store';
+import { EYE_STANDING, useEditor } from '../scene/store';
 import type { SavedView } from '../scene/schema';
-import { camLive, canWalk, fpLive } from './shared';
+import { camLive, canWalk, floorY, fpLive } from './shared';
 
 const ease = (t: number) => t * t * (3 - 2 * t);
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -86,7 +86,8 @@ export function FirstPerson() {
     look.current.pitch = 0;
     camera.fov = DEFAULT_FOV;
     camera.updateProjectionMatrix();
-  }, [fp.n]); // eslint-disable-line react-hooks/exhaustive-deps
+    // `camera` matters: coming from the Plan view, the perspective camera only replaces the flat one a moment later.
+  }, [fp.n, camera]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const el = gl.domElement;
@@ -160,6 +161,7 @@ export function FirstPerson() {
         const p = camera.position;
         if (canWalk(p.x + dx, p.z)) p.x += dx; // moving one axis at a time lets you slide along walls
         if (canWalk(p.x, p.z + dz)) p.z += dz;
+        p.y = EYE_STANDING + floorY(p.x, p.z); // step up onto and down from a fixed stage
       }
     }
     camera.rotation.set(l.pitch, l.yaw, 0, 'YXZ');

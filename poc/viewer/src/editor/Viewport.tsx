@@ -1,15 +1,21 @@
 import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { OrbitControls, OrthographicCamera, PerspectiveCamera, TransformControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { isPreview, homePose, useEditor } from '../scene/store';
 import { defaultParams, getDecor } from '../decor/registry';
 import type { SceneItem } from '../scene/schema';
-import { canWalk, clampToWorld, fpLive, gizmoState, objs, pathClear, probe, seatFromEvent, snapTo, venueFrame } from './shared';
+import { canWalk, clampToWorld, floorY, fpLive, gizmoState, objs, pathClear, probe, seatFromEvent, snapTo, venue, venueFrame } from './shared';
 import { CameraRig, FirstPerson, LiveCamera, TourRunner } from './CameraRigs';
 import { Venue } from './Venue';
 import { ViewBar } from './ViewBar';
+import { Compass, CompassDriver } from './Compass';
+import { PresentOverlay, PresentRunner } from '../present/Present';
+import { RecordFrames, RecordOverlay, useRecorder } from '../present/record';
+import { usePlanner } from '../planner/Planner';
+import { useUi } from '../ui';
+import { planToWorld, stageRect } from '../venue/hall';
 // Spark (the splat renderer) is big, so it is only fetched once a scan is opened.
 const ScanLayer = lazy(() => import('../scan/ScanLayer').then((m) => ({ default: m.ScanLayer })));
 const ScanTools = lazy(() => import('../scan/ScanLayer').then((m) => ({ default: m.ScanTools })));
@@ -22,6 +28,7 @@ const noRaycast = () => null;
 const ItemView = memo(function ItemView({ item, ghost = false }: { item: SceneItem; ghost?: boolean }) {
   const type = getDecor(item.typeId);
   const select = useEditor((s) => s.select);
+  useEditor((s) => s.hall); // re-seat items when the venue changes
   if (!type) return null;
   return (
     <group
@@ -30,7 +37,7 @@ const ItemView = memo(function ItemView({ item, ghost = false }: { item: SceneIt
         if (o) objs.set(item.id, o);
         else objs.delete(item.id);
       }}
-      position={[item.pos[0], 0, item.pos[1]]}
+      position={[item.pos[0], floorY(item.pos[0], item.pos[1]), item.pos[1]]}
       rotation={[0, item.rotY, 0]}
       raycast={ghost ? noRaycast : undefined}
       onClick={
@@ -38,7 +45,7 @@ const ItemView = memo(function ItemView({ item, ghost = false }: { item: SceneIt
           ? undefined
           : (e) => {
               const st = useEditor.getState();
-              if (st.viewMode === 'tour' || st.armedTypeId) return;
+              if (st.viewMode === 'tour' || st.viewMode === 'present' || st.armedTypeId) return;
               // Walking, sitting, or "See from a spot" is on: a click puts you there (a chair seats you, anything else
               // stands you on the floor beside it). Dragging to look around is not a click.
               if (st.spotPick || st.viewMode === 'walk' || st.viewMode === 'seat') {
@@ -89,7 +96,7 @@ function SeatMarker() {
   const p = useEditor((s) => s.hoverSeat);
   if (!p) return null;
   return (
-    <mesh position={[p[0], 0.03, p[1]]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={20} raycast={noRaycast}>
+    <mesh position={[p[0], floorY(p[0], p[1]) + 0.03, p[1]]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={20} raycast={noRaycast}>
       <ringGeometry args={[0.32, 0.42, 36]} />
       <meshBasicMaterial color="#4da3ff" transparent opacity={0.95} depthTest={false} />
     </mesh>
@@ -100,7 +107,7 @@ function SeatMarker() {
 function EntranceMarker() {
   const e = useEditor((s) => s.entrance);
   return (
-    <group position={[e.pos[0], 0.04, e.pos[1]]} rotation={[0, e.yaw, 0]} raycast={noRaycast}>
+    <group position={[e.pos[0], floorY(e.pos[0], e.pos[1]) + 0.04, e.pos[1]]} rotation={[0, e.yaw, 0]} raycast={noRaycast}>
       <mesh rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}>
         <ringGeometry args={[0.5, 0.65, 32]} />
         <meshBasicMaterial color="#3ddc84" depthTest={false} transparent opacity={0.9} />
@@ -135,6 +142,9 @@ function FloorProbe() {
       ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
       const rc = new THREE.Raycaster();
       rc.setFromCamera(ndc, camera);
+      // the top of a fixed stage is in front of the floor behind it
+      const s = venue.hall && !venue.scanBounds ? stageRect(venue.hall) : null;
+      if (s && rc.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -s.height), hit) && floorY(hit.x, hit.z) > 0) return [hit.x, hit.z];
       return rc.ray.intersectPlane(plane, hit) ? [hit.x, hit.z] : null;
     };
     return () => {
@@ -167,7 +177,7 @@ function Environ() {
     const pm = new THREE.PMREMGenerator(gl);
     const env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = env;
-    scene.environmentIntensity = 0.5;
+    scene.environmentIntensity = 0.42;
     return () => {
       scene.environment = null;
       env.dispose();
@@ -205,6 +215,8 @@ function Scene() {
   const spotPick = useEditor((s) => s.spotPick);
   const scanTool = useScan((s) => s.tool);
   const scanFile = useScan((s) => s.file);
+  const hall = useEditor((s) => s.hall);
+  const stage = hall && !scanFile ? stageRect(hall) : null;
   const preview = isPreview(view);
   // "See from a spot" is on, or you are already walking or seated: a click on the floor means "go there"
   const spot = spotPick || view === 'walk' || view === 'seat';
@@ -215,7 +227,9 @@ function Scene() {
   const plan =
     planFocus === 'hall'
       ? { cx: frame.cx, cz: frame.cz + 2, w: frame.w + 6, d: frame.d + 8 }
-      : { cx: 0, cz: 30, w: 52, d: 76 };
+      : hall
+        ? { cx: 0, cz: 6, w: frame.w + 24, d: frame.d + 26 }
+        : { cx: 0, cz: 30, w: 52, d: 76 };
   const planZoom = Math.max(2, Math.min(size.width / plan.w, size.height / plan.d));
 
   const [cursor, setCursor] = useState<P2 | null>(null);
@@ -271,6 +285,49 @@ function Scene() {
   };
   const home = homePose();
 
+  const floorEvents = {
+    onPointerMove: (e: ThreeEvent<PointerEvent & MouseEvent>) => {
+      e.stopPropagation(); // the nearest surface wins: the stage top, not the ground under it
+      if (spot) {
+        const { x, z } = e.point;
+        const ok = canWalk(x, z) && (!preview || pathClear([fpLive.x, fpLive.z], [x, z]));
+        useEditor.getState().setHoverSeat(ok ? [x, z] : null);
+        return;
+      }
+      const p = clampToWorld([snapTo(e.point.x, snap), snapTo(e.point.z, snap)]);
+      setCursor(p);
+      if (draftRef.current) {
+        const next = { a: draftRef.current.a, b: p };
+        draftRef.current = next;
+        setDraft(next);
+      }
+    },
+    onPointerDown: (e: ThreeEvent<PointerEvent & MouseEvent>) => {
+      e.stopPropagation();
+      if (!armed || e.button !== 0) return;
+      const p = clampToWorld([snapTo(e.point.x, snap), snapTo(e.point.z, snap)]);
+      const type = getDecor(armed)!;
+      if (type.placement === 'point') useEditor.getState().place(armed, p);
+      else {
+        const d = { a: p, b: p };
+        draftRef.current = d;
+        setDraft(d);
+      }
+    },
+    onPointerOut: () => {
+      if (spot) useEditor.getState().setHoverSeat(null);
+      else if (!draftRef.current) setCursor(null);
+    },
+    onClick: (e: ThreeEvent<PointerEvent & MouseEvent>) => {
+      e.stopPropagation();
+      if (spot) {
+        if (e.delta < 6) useEditor.getState().goTo([e.point.x, e.point.z]);
+        return;
+      }
+      if (!armedRef.current && performance.now() > gizmoState.busyUntil) useEditor.getState().select(null);
+    },
+  };
+
   return (
     <>
       <Environ />
@@ -298,7 +355,7 @@ function Scene() {
       )}
       {(view === '3d' || view === 'plan') && (
         <OrbitControls
-          key={`${view}-${planFocus}`}
+          key={`${view}-${planFocus}-${hall ? `${hall.size.width}x${hall.size.length}` : 'demo'}`}
           makeDefault
           enableRotate={view === '3d'}
           maxPolarAngle={Math.PI / 2.02}
@@ -312,6 +369,7 @@ function Scene() {
       <LiveCamera />
       {(view === 'walk' || view === 'seat') && <FirstPerson />}
       {view === 'tour' && <TourRunner />}
+      {view === 'present' && <PresentRunner />}
 
       <Venue />
       <Suspense fallback={null}>
@@ -319,54 +377,21 @@ function Scene() {
         {scanTool && <ScanTools />}
       </Suspense>
 
-      {/* Invisible floor. While designing it receives the drawing clicks; while walking, or with "See from a spot"
-          on, a click on it puts you at that spot. */}
-      {view !== 'tour' && (
-        <mesh
-          rotation={[-Math.PI / 2, 0, 0]}
-          position={[0, 0, 0]}
-          onPointerMove={(e) => {
-            if (spot) {
-              const { x, z } = e.point;
-              const ok = canWalk(x, z) && (!preview || pathClear([fpLive.x, fpLive.z], [x, z]));
-              useEditor.getState().setHoverSeat(ok ? [x, z] : null);
-              return;
-            }
-            const p = clampToWorld([snapTo(e.point.x, snap), snapTo(e.point.z, snap)]);
-            setCursor(p);
-            if (draftRef.current) {
-              const next = { a: draftRef.current.a, b: p };
-              draftRef.current = next;
-              setDraft(next);
-            }
-          }}
-          onPointerDown={(e) => {
-            if (!armed || e.button !== 0) return;
-            e.stopPropagation();
-            const p = clampToWorld([snapTo(e.point.x, snap), snapTo(e.point.z, snap)]);
-            const type = getDecor(armed)!;
-            if (type.placement === 'point') useEditor.getState().place(armed, p);
-            else {
-              const d = { a: p, b: p };
-              draftRef.current = d;
-              setDraft(d);
-            }
-          }}
-          onPointerOut={() => {
-            if (spot) useEditor.getState().setHoverSeat(null);
-            else if (!draftRef.current) setCursor(null);
-          }}
-          onClick={(e) => {
-            if (spot) {
-              if (e.delta < 6) useEditor.getState().goTo([e.point.x, e.point.z]);
-              return;
-            }
-            if (!armedRef.current && performance.now() > gizmoState.busyUntil) useEditor.getState().select(null);
-          }}
-        >
-          <planeGeometry args={[400, 400]} />
-          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
-        </mesh>
+      {/* Invisible floor (and stage top). While designing it receives the drawing clicks; while walking, or with
+          "See from a spot" on, a click on it puts you at that spot. */}
+      {view !== 'tour' && view !== 'present' && (
+        <>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} {...floorEvents}>
+            <planeGeometry args={[400, 400]} />
+            <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+          </mesh>
+          {stage && (
+            <mesh rotation={[-Math.PI / 2, 0, 0]} position={[(stage.minX + stage.maxX) / 2, stage.height + 0.001, (stage.minZ + stage.maxZ) / 2]} {...floorEvents}>
+              <planeGeometry args={[stage.maxX - stage.minX, stage.maxZ - stage.minZ]} />
+              <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+            </mesh>
+          )}
+        </>
       )}
 
       {items.map((it) => (
@@ -393,7 +418,7 @@ function Scene() {
           onMouseUp={() => {
             gizmoState.busyUntil = performance.now() + 200;
             if (!selectedId) return;
-            target.position.y = 0;
+            target.position.y = floorY(target.position.x, target.position.z);
             target.rotation.x = 0;
             target.rotation.z = 0;
             useEditor.getState().update(selectedId, { pos: [target.position.x, target.position.z], rotY: target.rotation.y });
@@ -425,13 +450,18 @@ export function Viewport() {
   };
 
   const type = armed ? getDecor(armed) : null;
+  const empty = useEditor((s) => s.items.length === 0);
+  const panel = useUi((s) => s.panel);
+  const planning = usePlanner((s) => s.open);
+  const recording = useRecorder((s) => s.recording);
+  // a hint only while something is going on; a quiet screen otherwise
   const hint =
     view === 'walk'
-      ? 'Click the floor to go there, or use W A S D / arrow keys. Drag to look around. Click a chair to sit.'
+      ? 'Click the floor to go there, or use W A S D. Drag to look around.'
       : view === 'seat'
-        ? 'Drag to look around. Click the floor or another chair to move.'
-        : view === 'tour'
-          ? 'Guided tour. Click anywhere or press Esc to stop.'
+        ? 'Drag to look around. Click another chair to move.'
+        : view === 'tour' || view === 'present'
+          ? ''
           : scanTool
             ? scanTool === 'measure'
               ? 'Click a point on the scan, then a second point a known distance away.'
@@ -439,25 +469,37 @@ export function Viewport() {
                 ? 'Click a spot on the real floor.'
                 : 'Click where guests arrive.'
             : spotPick
-              ? 'Click any spot, a chair or the floor, to see the view from there. Esc to cancel.'
+              ? 'Click any spot or chair to see the view from there. Esc to cancel.'
               : type
                 ? type.placement === 'point'
-                  ? `${type.name}: click in the scene to place. Esc to stop.`
+                  ? `${type.name}: click to place. Esc to stop.`
                   : type.placement === 'line'
-                    ? `${type.name}: drag a line. Esc to stop. Plan view is easiest for exact lines.`
-                    : `${type.name}: drag a rectangle (aligned to the venue's axes). Esc to stop. Plan view is easiest.`
-                : selected
-                  ? 'Drag the arrows to move it. W move · E rotate · Delete removes.'
-                  : 'Pick something on the left to add it. Press "See from a spot" to view the venue from anywhere.';
+                    ? `${type.name}: drag a line. Esc to stop.`
+                    : `${type.name}: drag a rectangle. Esc to stop.`
+                : '';
+  const start = empty && view === '3d' && !panel && !planning && !armed && !spotPick && !selected;
 
   return (
-    <div className="viewport" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
-      <Canvas shadows="percentage" dpr={[1, 2]} gl={{ antialias: true, powerPreference: 'high-performance' }}>
+    <div className={recording ? 'viewport recording' : 'viewport'} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+      {/* while recording the picture is 1280 x 720 at 1.5 x, whatever the window size: a 1920 x 1080 video */}
+      <Canvas className="stage3d" shadows="percentage" dpr={recording ? 1.5 : [1, 2]} gl={{ antialias: true, powerPreference: 'high-performance' }} onCreated={({ gl }) => Object.assign(gl, { toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 0.88 })}>
         <Scene />
+        <CompassDriver />
+        {recording && <RecordFrames />}
       </Canvas>
-      <div className="hint">{hint}</div>
-      <div className="stats" id="stats" />
-      <ViewBar />
+      {hint && <div className="hint">{hint}</div>}
+      {/* frame rate and draw calls are for developers: add ?stats to the address to see them */}
+      {location.search.includes('stats') && <div className="stats" id="stats" />}
+      {start && (
+        <div className="start">
+          <strong>Start here</strong>
+          <button className="plan-event" onClick={() => usePlanner.getState().set({ open: true })}>✨ Plan an event</button>
+          <span>Answer a few questions and the arrangement is built for you.</span>
+        </div>
+      )}
+      {view !== 'present' && view !== 'tour' && <Compass />}
+      {view === 'present' ? <PresentOverlay /> : <ViewBar />}
+      {recording && <RecordOverlay />}
     </div>
   );
 }

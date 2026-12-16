@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CATEGORIES, allDecor } from '../decor/registry';
 import { useEditor } from '../scene/store';
 import { VenuePanel } from './VenuePanel';
+import { useUi } from '../ui';
 
 const HOW: Record<string, string> = {
   point: 'Click to place',
@@ -9,33 +10,36 @@ const HOW: Record<string, string> = {
   area: 'Drag a rectangle',
 };
 
-type Tab = 'Venue' | (typeof CATEGORIES)[number];
-const TABS: Tab[] = ['Venue', ...CATEGORIES];
+type Tab = (typeof CATEGORIES)[number];
 
 // Each tab shows only its own variants: Stages shows stage types, Balloons shows balloon types, and so on.
 export function Palette() {
   const armed = useEditor((s) => s.armedTypeId);
   const arm = useEditor((s) => s.arm);
-  const [tab, setTab] = useState<Tab>('Stages');
-  const types = tab === 'Venue' ? [] : allDecor().filter((t) => t.category === tab);
+  const [tab, setTab] = useState<Tab>('Indian');
+  const panel = useUi((s) => s.panel);
+  const close = () => (useUi.getState().set({ panel: null }), arm(null));
+  const types = allDecor().filter((t) => t.category === tab);
 
   return (
     <aside className="palette">
-      <div className="tabs" role="tablist">
-        {TABS.map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} className={'tab' + (tab === t ? ' on' : '')} onClick={() => setTab(t)}>
-            {t}
-          </button>
-        ))}
+      <div className="panel-head">
+        <h2>{panel === 'hall' ? 'Hall' : 'Add items'}</h2>
+        <button onClick={close} aria-label="Close panel">✕</button>
       </div>
 
-      {tab === 'Venue' ? (
+      {panel === 'hall' ? (
         <VenuePanel />
       ) : (
         <>
-          <p className="muted">
-            {types.length} {tab.toLowerCase()} options. Drag one into the scene, or click it and then click or drag where it should go.
-          </p>
+          <div className="tabs" role="tablist">
+            {CATEGORIES.map((t) => (
+              <button key={t} role="tab" aria-selected={tab === t} className={'tab' + (tab === t ? ' on' : '')} onClick={() => setTab(t)}>
+                {t}
+              </button>
+            ))}
+          </div>
+          <p className="muted">Drag one into the hall, or click it and then click where it goes.</p>
           {types.map((t) => {
             const swatch = t.params.find((p) => p.kind === 'color')?.default ?? '#888';
             return (
@@ -53,8 +57,7 @@ export function Palette() {
                 <span className="swatch" style={{ background: String(swatch) }} />
                 <span className="card-text">
                   <strong>{t.name}</strong>
-                  <small>{t.blurb ?? HOW[t.placement]}</small>
-                  <small className="how">{HOW[t.placement]}</small>
+                  <small>{HOW[t.placement]}</small>
                 </span>
               </button>
             );

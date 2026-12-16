@@ -2,7 +2,8 @@ import { useMemo } from 'react';
 import { registerDecor, pColor, pNum, pSelect } from '../registry';
 import type { SceneItem } from '../../scene/schema';
 import { num, rng, str } from '../util';
-import { Box, Cyl, Lines, Mass, type Pt } from '../parts';
+import { Box, Cyl, Lines, type Pt } from '../parts';
+import { BalloonMass } from '../balloons';
 
 // More balloon decorations. All of them live in the "Balloons" category of the palette.
 
@@ -47,7 +48,7 @@ registerDecor({
     return (
       <group>
         <Cyl p={[0, 0.03, 0]} r={num(item, 'size') * 2.6} h={0.06} c="#2b2b2b" rough={0.5} />
-        <Mass pts={pts} colors={cols3(item)} rough={0.22} />
+        <BalloonMass pts={pts} colors={cols3(item)} />
       </group>
     );
   },
@@ -83,7 +84,7 @@ function BunchView({ item }: { item: SceneItem }) {
     <group>
       <Cyl p={[0, 0.07, 0]} r={0.13} h={0.14} c="#3a3a3a" rough={0.5} />
       <Lines pts={strings} color="#d9d9d9" />
-      <Mass pts={pts} colors={cols3(item)} rough={0.2} />
+      <BalloonMass pts={pts} colors={cols3(item)} />
     </group>
   );
 }
@@ -149,7 +150,7 @@ registerDecor({
   render: (item) => (
     <group>
       <Box p={[0, num(item, 'height') / 2, -num(item, 'size') * 0.7]} s={[Math.max(1, item.span[0]), num(item, 'height'), 0.05]} c="#1e1e22" />
-      <Mass pts={wallPts(item)} colors={[...cols3(item), str(item, 'color4')]} rough={0.22} />
+      <BalloonMass pts={wallPts(item)} colors={[...cols3(item), str(item, 'color4')]} />
     </group>
   ),
   quote: (item) => [{ label: `Balloon wall, ${wallPts(item).length} balloons`, amount: 40 + wallPts(item).length * 0.45 }],
@@ -209,7 +210,7 @@ registerDecor({
       <group>
         <Cyl p={[0, 0.03, 0]} r={0.35} h={0.06} c="#2b2b2b" rough={0.5} />
         <Cyl p={[0, bottom / 2, 0]} r={0.03} h={bottom} c="#9b9b9b" m={0.7} rough={0.3} />
-        <Mass pts={shapePts(item)} colors={cols3(item)} rough={0.2} />
+        <BalloonMass pts={shapePts(item)} colors={cols3(item)} />
       </group>
     );
   },

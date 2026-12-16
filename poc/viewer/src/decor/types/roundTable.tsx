@@ -2,7 +2,8 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { registerDecor } from '../registry';
 import type { SceneItem } from '../../scene/schema';
-import { chairGeometry, num, str } from '../util';
+import { num, str } from '../util';
+import { Centrepiece, ChairMaterials, RoundCloth, Settings, chairGeometry } from '../furniture';
 
 // Point type: one click places a table with its chairs.
 
@@ -25,6 +26,16 @@ function RoundTableView({ item }: { item: SceneItem }) {
     });
   }, [seats, d]);
 
+  const places = useMemo(
+    () =>
+      Array.from({ length: seats }, (_, i) => {
+        const a = (i / seats) * Math.PI * 2;
+        const r = d / 2 - 0.2;
+        return { x: Math.cos(a) * r, z: Math.sin(a) * r, rot: Math.atan2(Math.cos(a), Math.sin(a)) };
+      }),
+    [seats, d],
+  );
+
   useLayoutEffect(() => {
     const m = chairs.current;
     matrices.forEach((mx, i) => m.setMatrixAt(i, mx));
@@ -35,20 +46,11 @@ function RoundTableView({ item }: { item: SceneItem }) {
 
   return (
     <group>
-      <mesh position={[0, 0.37, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[d / 2, d / 2, 0.74, 40]} />
-        <meshStandardMaterial color={str(item, 'clothColor')} roughness={0.9} />
-      </mesh>
-      <mesh position={[0, 0.755, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[d / 2 + 0.01, d / 2 + 0.01, 0.03, 40]} />
-        <meshStandardMaterial color={str(item, 'clothColor')} roughness={0.8} />
-      </mesh>
-      <mesh position={[0, 0.95, 0]} castShadow>
-        <cylinderGeometry args={[0.06, 0.09, 0.36, 16]} />
-        <meshStandardMaterial color="#c9a24d" metalness={0.6} roughness={0.3} />
-      </mesh>
+      <RoundCloth radius={d / 2} color={str(item, 'clothColor')} />
+      <Settings places={places} />
+      <Centrepiece seed={item.id} position={[0, 0.772, 0]} />
       <instancedMesh key={seats} ref={chairs} args={[geo, undefined, seats]} castShadow receiveShadow userData={{ seat: true }}>
-        <meshStandardMaterial color={str(item, 'chairColor')} roughness={0.6} />
+        <ChairMaterials color={str(item, 'chairColor')} />
       </instancedMesh>
     </group>
   );

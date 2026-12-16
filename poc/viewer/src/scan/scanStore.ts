@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { venue } from '../editor/shared';
 
 // State of the real-venue scan (a Gaussian splat). Kept apart from the design: the scan belongs to the
 // venue, not to one arrangement. The file bytes live in memory only in this PoC; the real product stores them.
@@ -72,7 +73,10 @@ export const useScan = create<ScanState>((set, get) => ({
       measureB: null,
     });
   },
-  remove: () => set({ file: null, status: '', count: 0, tool: null, measureA: null, measureB: null }),
+  remove: () => {
+    venue.scanBounds = null; // before set(), so the views that re-render already frame the building again
+    set({ file: null, status: '', count: 0, tool: null, measureA: null, measureB: null });
+  },
   setStatus: (status, count) => set({ status, ...(count !== undefined ? { count } : {}) }),
   set: (p) => set(p),
   setTool: (tool) => set({ tool, measureA: null, measureB: null }),

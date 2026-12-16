@@ -3,7 +3,10 @@ import * as THREE from 'three';
 import { registerDecor, pColor, pNum, pSelect } from '../registry';
 import type { SceneItem } from '../../scene/schema';
 import { num, rng, str } from '../util';
-import { Box, Cyl, Mass, type Pt } from '../parts';
+import { Box, Cyl } from '../parts';
+import { Blooms, mixedKind, type Bloom } from '../flowers';
+import { Curtain, Swag } from '../fabric';
+import { Brass, Diya, Flame, Kalash, MangoLeaves, Strands, pillarGeometry } from '../indian';
 import { ledTexture } from '../../editor/textures';
 
 // More stage variants. All of them live in the "Stages" category of the palette.
@@ -106,22 +109,79 @@ function MandapView({ item }: { item: SceneItem }) {
   const dc = str(item, 'drapeColor');
   const o = S / 2 - 0.2;
   const corners: [number, number][] = [[-o, -o], [o, -o], [-o, o], [o, o]];
+  const garlands = useMemo<Bloom[]>(() => {
+    const rand = rng(item.id);
+    const out: Bloom[] = [];
+    const add = (x: number, y: number, z: number, n: [number, number, number], i: number) => {
+      const leaf = i % 3 === 2;
+      out.push({ x, y, z, n, r: leaf ? 0.085 : 0.06 + rand() * 0.02, kind: leaf ? 'leaf' : rand() < 0.75 ? 'rose' : 'ruffle', ci: leaf ? 2 : rand() < 0.45 ? 1 : 0 });
+    };
+    const turns = (H - 0.7) * 1.3;
+    const steps = Math.round(turns * 18);
+    corners.forEach(([x, z], c) => {
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const a = c * 1.7 + t * turns * Math.PI * 2;
+        const n: [number, number, number] = [Math.cos(a), 0.15, Math.sin(a)];
+        add(x + n[0] * 0.13, ph + 0.4 + t * (H - 0.8), z + n[2] * 0.13, n, i);
+      }
+    });
+    // two loops on the front and on each side
+    const loops = Math.round((o * 2) / 2 / 0.06);
+    for (const [ax, az, bx, bz, nx, nz] of [[-o, o, o, o, 0, 1], [-o, -o, -o, o, -1, 0], [o, -o, o, o, 1, 0]]) {
+      for (let half = 0; half < 2; half++)
+        for (let i = 0; i <= loops; i++) {
+          const t = i / loops;
+          const f = (half + t) / 2;
+          add(ax + (bx - ax) * f + nx * 0.2, ph + H - 0.12 - Math.sin(t * Math.PI) * 0.4, az + (bz - az) * f + nz * 0.2, [nx + (rand() - 0.5), rand() - 0.3, nz + (rand() - 0.5)], i);
+        }
+    }
+    return out;
+  }, [item.id, o, H, ph]);
+  const strings: [number, number, number][] = [];
+  for (let a = -o + 0.2; a <= o - 0.19; a += 0.2) strings.push([a, ph + H - 0.08, -o + 0.12]);
+  for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) strings.push([sx * o, ph + H - 0.45, -o + 0.25 + k * 0.18]);
   return (
     <group>
       <Box p={[0, ph / 2, 0]} s={[S, ph, S]} c="#d9c9a8" r={0.6} />
       <Box p={[0, ph + 0.005, 0]} s={[S - 0.3, 0.01, S - 0.3]} c={rc} r={0.9} cast={false} />
       {corners.map(([x, z], i) => (
-        <group key={i}>
-          <Cyl p={[x, ph + 0.18, z]} r={0.2} rt={0.14} h={0.36} c={pc} m={0.7} rough={0.3} seg={20} />
-          <Cyl p={[x, ph + 0.36 + (H - 0.7) / 2, z]} r={0.1} h={H - 0.7} c={pc} m={0.7} rough={0.3} seg={20} />
-          <Cyl p={[x, ph + H - 0.2, z]} r={0.16} rt={0.2} h={0.4} c={pc} m={0.7} rough={0.3} seg={20} />
-        </group>
+        <mesh key={i} geometry={pillarGeometry(H)} position={[x, ph, z]} castShadow receiveShadow>
+          <Brass color={pc} />
+        </mesh>
       ))}
-      <Box p={[0, ph + H * 0.52, -o]} s={[S - 0.4, H * 0.86, 0.04]} c={dc} r={0.95} />
+      {str(item, 'rituals') !== 'None' && (
+        <>
+          {/* strings of marigold at the back and sides, mango leaves across the front */}
+          <Strands tops={strings} length={H * 0.24} colors={['#ff8f1f', '#ffc61a']} seed={item.id} />
+          <MangoLeaves a={[-o, ph + H - 0.04, o + 0.14]} b={[o, ph + H - 0.04, o + 0.14]} size={0.2} />
+          {/* the sacred fire */}
+          <group position={[0, ph, S * 0.2]}>
+            {[0.56, 0.46, 0.36].map((w, i) => (
+              <Box key={w} p={[0, 0.035 + i * 0.07, 0]} s={[w, 0.07, w]} c={i % 2 ? '#a3112a' : '#a8623a'} m={0.5} r={0.45} />
+            ))}
+            {[[0, 0], [-0.07, 0.04], [0.07, -0.03], [0.02, 0.07], [-0.03, -0.07]].map(([x, z], i) => (
+              <Flame key={i} p={[x, 0.21, z]} s={i ? 1.4 : 2.4} />
+            ))}
+            {[-0.42, 0.42].map((x) => (
+              <Diya key={x} p={[x, 0, 0.1]} />
+            ))}
+          </group>
+          {[-1, 1].map((sx) =>
+            [-1, 1].map((sz) => (
+              <group key={`${sx}${sz}`} position={[sx * (S / 2 + 0.28), 0, sz * (S / 2 - 0.1)]}>
+                <Kalash p={[0, 0, 0]} pots={4} colors={[pc, '#b3432b']} />
+              </group>
+            )),
+          )}
+        </>
+      )}
+      <Curtain width={S - 0.55} height={H - 0.12} color={dc} position={[0, ph + H - 0.08, -o]} />
+      <Swag width={o * 2} drop={0.55} color={rc} position={[0, ph + H, o + 0.08]} />
       {[-1, 1].map((sx) => (
-        <Box key={sx} p={[sx * o, ph + H - 0.55, 0]} s={[0.05, 0.7, S - 0.4]} c={dc} r={0.95} />
+        <Swag key={sx} width={o * 2} drop={0.55} color={rc} position={[sx * (o + 0.08), ph + H, 0]} rotationY={(sx * Math.PI) / 2} />
       ))}
-      <Box p={[0, ph + H - 0.55, o]} s={[S - 0.4, 0.7, 0.05]} c={dc} r={0.95} />
+      <Blooms blooms={garlands} colors={[rc, '#fff1e2', '#3f7d3a']} />
       <Box p={[0, ph + H - 0.05, -o]} s={[S, 0.18, 0.08]} c={rc} r={0.7} />
       {roof === 'Dome' && (
         <mesh position={[0, ph + H, 0]} scale={[1, 0.62, 1]} castShadow>
@@ -136,13 +196,33 @@ function MandapView({ item }: { item: SceneItem }) {
         </mesh>
       )}
       {roof === 'Flat' && <Box p={[0, ph + H + 0.1, 0]} s={[S + 0.3, 0.2, S + 0.3]} c={rc} r={0.6} />}
+      {roof === 'Dome' && (
+        <>
+          <mesh position={[0, ph + H, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <torusGeometry args={[S / 2 + 0.15, 0.06, 10, 64]} />
+            <meshStandardMaterial color={pc} metalness={0.7} roughness={0.3} />
+          </mesh>
+          <Cyl p={[0, ph + H + (S / 2 + 0.15) * 0.62 + 0.2, 0]} r={0.09} rt={0.01} h={0.45} c={pc} m={0.7} rough={0.3} />
+        </>
+      )}
       {/* two ceremony chairs */}
       {[-0.55, 0.55].map((x) => (
         <group key={x} position={[x, ph, -S * 0.12]}>
-          <Box p={[0, 0.32, 0]} s={[0.7, 0.2, 0.62]} c={rc} r={0.6} />
-          <Box p={[0, 0.17, 0]} s={[0.62, 0.34, 0.55]} c={pc} m={0.6} r={0.4} />
-          <Box p={[0, 0.82, -0.27]} s={[0.7, 0.95, 0.1]} c={rc} r={0.6} />
-          <Box p={[0, 1.34, -0.27]} s={[0.5, 0.1, 0.11]} c={pc} m={0.6} r={0.4} />
+          <Box p={[0, 0.17, 0]} s={[0.66, 0.34, 0.58]} c={pc} m={0.6} r={0.4} round={0.04} />
+          <Box p={[0, 0.42, 0]} s={[0.66, 0.18, 0.6]} c={rc} r={0.7} round={0.08} />
+          <Box p={[0, 0.9, -0.27]} s={[0.62, 0.9, 0.12]} c={rc} r={0.7} round={0.055} />
+          <Cyl p={[0, 1.35, -0.27]} r={0.31} h={0.1} c={rc} rough={0.7} seg={32} rot={[Math.PI / 2, 0, 0]} />
+          <mesh position={[0, 1.35, -0.27]}>
+            <torusGeometry args={[0.32, 0.028, 10, 32, Math.PI]} />
+            <meshStandardMaterial color={pc} metalness={0.7} roughness={0.3} />
+          </mesh>
+          {[-1, 1].map((sx) => (
+            <group key={sx}>
+              <Box p={[sx * 0.34, 0.66, 0]} s={[0.09, 0.08, 0.56]} c={pc} m={0.6} r={0.4} round={0.035} />
+              <Box p={[sx * 0.34, 0.52, 0.22]} s={[0.06, 0.24, 0.06]} c={pc} m={0.6} r={0.4} />
+              <Box p={[sx * 0.33, 0.9, -0.27]} s={[0.04, 0.92, 0.14]} c={pc} m={0.6} r={0.4} />
+            </group>
+          ))}
         </group>
       ))}
     </group>
@@ -162,6 +242,7 @@ registerDecor({
     pNum('platformHeight', 'Platform height', 0.1, 0.9, 0.05, 0.4, ' m'),
     pNum('pillarHeight', 'Pillar height', 2.4, 5, 0.1, 3.2, ' m'),
     pSelect('roof', 'Roof', ['Dome', 'Pyramid', 'Flat']),
+    pSelect('rituals', 'Fire, kalash and marigold', ['Shown', 'None']),
     pColor('pillarColor', 'Pillars', '#c9a24d'),
     pColor('roofColor', 'Roof and valance', '#b01e3a'),
     pColor('drapeColor', 'Back drape', '#f5e6c8'),
@@ -241,35 +322,33 @@ registerDecor({
 
 function SweetheartView({ item }: { item: SceneItem }) {
   const s = num(item, 'scale');
-  const flowers = useMemo<Pt[]>(() => {
+  const flowers = useMemo<Bloom[]>(() => {
     const rand = rng(item.id);
-    const out: Pt[] = [];
+    const out: Bloom[] = [];
     const R = 1.55;
-    for (let i = 0; i < 150; i++) {
-      const t = (i + rand()) / 150;
+    const at = (t: number, spread: number) => {
       const a = Math.PI * t;
-      const leaf = rand() < 0.28;
-      out.push({
-        x: -Math.cos(a) * R + (rand() - 0.5) * 0.22,
-        y: 0.3 + Math.sin(a) * R * 1.25 + (rand() - 0.5) * 0.22,
-        z: -1.05 + (rand() - 0.5) * 0.25,
-        r: leaf ? 0.06 + rand() * 0.04 : 0.08 + rand() * 0.07,
-        ci: leaf ? 2 : rand() < 0.5 ? 0 : 1,
-      });
+      return { x: -Math.cos(a) * R + (rand() - 0.5) * spread, y: 0.3 + Math.sin(a) * R * 1.25 + (rand() - 0.5) * spread, z: -1.05 + (rand() - 0.5) * spread };
+    };
+    for (let i = 0; i < 130; i++) {
+      const n: [number, number, number] = [(rand() - 0.5) * 1.2, (rand() - 0.5) * 1.2, 1];
+      out.push({ ...at((i + rand()) / 130, 0.24), r: 0.08 + rand() * 0.055, kind: mixedKind(rand()), ci: rand() < 0.5 ? 0 : 1, n });
     }
+    for (let i = 0; i < 170; i++) out.push({ ...at((i + rand()) / 170, 0.3), r: 0.07 + rand() * 0.05, kind: 'leaf', ci: 2, n: [rand() - 0.5, rand() - 0.5, rand()] });
+    for (let i = 0; i < 26; i++) out.push({ ...at((i + rand()) / 26, 0.34), r: 0.075, kind: 'filler', ci: 3, n: [rand() - 0.5, rand() - 0.5, 1] });
     return out;
   }, [item.id]);
   const sofa = str(item, 'sofaColor');
   return (
     <group scale={s}>
       <Box p={[0, 0.15, 0]} s={[3.6, 0.3, 2.6]} c={str(item, 'platformColor')} r={0.5} m={0.1} />
-      <Mass pts={flowers} colors={[str(item, 'flowerColor'), str(item, 'flower2Color'), '#3f7d3a']} low rough={0.85} metal={0} />
-      <Box p={[0, 0.5, -0.45]} s={[1.9, 0.4, 0.8]} c={sofa} r={0.8} />
-      <Box p={[0, 0.95, -0.82]} s={[1.9, 0.6, 0.16]} c={sofa} r={0.8} />
-      <Box p={[-0.95, 0.65, -0.45]} s={[0.16, 0.5, 0.8]} c={sofa} r={0.8} />
-      <Box p={[0.95, 0.65, -0.45]} s={[0.16, 0.5, 0.8]} c={sofa} r={0.8} />
-      <Box p={[-0.42, 0.74, -0.4]} s={[0.8, 0.14, 0.6]} c="#fffaf0" r={0.9} />
-      <Box p={[0.42, 0.74, -0.4]} s={[0.8, 0.14, 0.6]} c="#fffaf0" r={0.9} />
+      <Blooms blooms={flowers} colors={[str(item, 'flowerColor'), str(item, 'flower2Color'), '#3f7d3a', '#f6f4ea']} />
+      <Box p={[0, 0.5, -0.45]} s={[1.9, 0.4, 0.8]} c={sofa} r={0.8} round={0.07} />
+      <Box p={[0, 0.95, -0.82]} s={[1.9, 0.6, 0.16]} c={sofa} r={0.8} round={0.07} />
+      <Box p={[-0.95, 0.65, -0.45]} s={[0.16, 0.5, 0.8]} c={sofa} r={0.8} round={0.07} />
+      <Box p={[0.95, 0.65, -0.45]} s={[0.16, 0.5, 0.8]} c={sofa} r={0.8} round={0.07} />
+      <Box p={[-0.42, 0.74, -0.4]} s={[0.8, 0.14, 0.6]} c="#fffaf0" r={0.9} round={0.06} />
+      <Box p={[0.42, 0.74, -0.4]} s={[0.8, 0.14, 0.6]} c="#fffaf0" r={0.9} round={0.06} />
     </group>
   );
 }
