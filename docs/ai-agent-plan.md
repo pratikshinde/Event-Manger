@@ -1,6 +1,7 @@
 # Plan: voice, video and compass driven design agents
 
-Written 2026-12-16. Phase 1 (directions, no AI) is built. The rest is still a plan, and no model has been tested.
+Written 2026-12-16. Phase 1 (directions, no AI) is built. The rest is still a plan. The first local models have
+been tried (see below).
 
 ## Goal
 
@@ -95,12 +96,11 @@ This is the shape Phase 2 will produce. Phase 1 reads a smaller version (`poc/vi
 
 This is not literally anything: it is whatever can be composed from parts or brought in as a model.
 
-## Local models to try (none downloaded or tested yet)
+## Local models
 
 Languages chosen: **Kannada and English**, mixed in one sentence (2026-12-16).
 
-This PC: RTX 5050 laptop, 8 GB video memory, Ollama 0.40 with no models, Python 3.11, about 37 GB free on D: and 41 GB
-on C:. Enough for a prototype if models run one after another. Not enough to serve many managers at once: for the SaaS,
+This PC: RTX 5050 laptop, 8 GB video memory, Ollama 0.40, Python 3.11. The models are kept in `../ai/` on D:. Enough for a prototype if models run one after another. Not enough to serve many managers at once: for the SaaS,
 "local" means a GPU server you run.
 
 | Job | Model | Weights | Licence | What its page says |
@@ -114,7 +114,31 @@ on C:. Enough for a prototype if models run one after another. Not enough to ser
 | Photo to 3D (Phase 5) | TRELLIS.2 | | MIT | Officially needs 24 GB of video memory |
 
 Figures read from the model pages on 2026-12-16. None of them reports accuracy for mixed Kannada and English, so only our
-own recordings can decide. The first round downloads about 13 GB of models, plus PyTorch and Python libraries.
+own recordings can decide.
+
+### First try (2026-12-17)
+
+Downloaded: both first-round speech models and `qwen3.5:9b`. Scripts are in `../ai/`.
+
+**Speech.** Both load and run on the graphics card. `whisper-large-v3` wrote out three English sentences spoken by the
+Windows computer voice with the words right (4.4 GB of video memory). **Kannada speech is not tested at all**: there
+are no recordings. `whisper-kannada-medium` was only checked to run (1.6 GB).
+
+**Understanding.** `qwen3.5:9b` on the 20 test sentences as typed text (5.6 GB of video memory, about 4 seconds each):
+
+| | Sentences fully right | Expected facts found | Facts invented |
+|---|---|---|---|
+| English | 5 of 6 | 21 of 21 | 1 |
+| Mixed | 6 of 7 | 21 of 21 | 1 |
+| Kannada | 3 of 7 | 12 of 19 | 1 |
+| All | 14 of 20 | 54 of 61 | 3 |
+
+Read these as optimistic. The first run got 31 of 61; the answer format and instructions were then corrected twice
+while looking at these same sentences. New sentences are needed for a fair figure. The Kannada also still needs a
+native speaker's check. Kannada misses: "two hundred" read as 100, the words for mandap and flower swing not turned
+into a stage type, and a direction dropped.
+
+Speech and understanding do not fit in 8 GB together, so they must take turns.
 
 ## How accuracy is measured
 
@@ -142,6 +166,5 @@ already in `saas-plan.md`.
 
 ## Decisions needed
 
-1. Which languages first (for example Kannada, Hindi, Telugu, English mixed)?
-2. Do managers use Android, iPhone, or both?
-3. Must everything stay on your own hardware, or may a cloud model be the fallback when the local one is unsure?
+1. Do managers use Android, iPhone, or both?
+2. Must everything stay on your own hardware, or may a cloud model be the fallback when the local one is unsure?

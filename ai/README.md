@@ -22,6 +22,8 @@ Then, in another terminal:
 .\.venv\Scripts\python.exe understand.py --eval
 ```
 
+Test results are in `../docs/ai-agent-plan.md`. `whisper-kannada-medium` gives text only, without times.
+
 Speech and understanding should not sit on the 8 GB graphics card at the same time: run one, then the other.
 
 ## Set up again from nothing
@@ -38,5 +40,6 @@ ollama pull qwen3.5:9b
 
 If downloads hang without moving, the network's IPv6 may be broken, as it was on 2026-12-16. Run Python downloads
 through `ipv4.py`, for example `python ipv4.py pip install ...` or `python ipv4.py download_speech.py`, with
-`HF_HUB_DISABLE_XET=1`. For the Ollama model, the files had to be fetched with `curl -4` into `ollama/blobs` before
-`ollama pull` would finish.
+`HF_HUB_DISABLE_XET=1`. `ollama pull` never finished on that network: the model files were fetched with `curl -4`
+into `ollama/blobs`, checked against their checksums, and the registry's manifest was saved as
+`ollama/manifests/registry.ollama.ai/library/qwen3.5/9b`.

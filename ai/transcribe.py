@@ -42,7 +42,9 @@ def load(name: str):
 
 
 def transcribe(speech, options, audio: np.ndarray) -> dict:
-    out = speech({"raw": audio, "sampling_rate": RATE}, return_timestamps=True, generate_kwargs=options)
+    # the Kannada fine-tune was saved without timestamp settings, so it gives the text only (no "parts")
+    timed = getattr(speech.model.generation_config, "no_timestamps_token_id", None) is not None
+    out = speech({"raw": audio, "sampling_rate": RATE}, return_timestamps=timed, generate_kwargs=options)
     return {"text": out["text"].strip(), "parts": [{"from": c["timestamp"][0], "to": c["timestamp"][1], "text": c["text"].strip()} for c in out.get("chunks", [])]}
 
 

@@ -29,39 +29,57 @@ def many_of(*values):
 
 
 def obj(properties):
-    return {"type": "object", "properties": properties, "additionalProperties": False}
+    # every field is required: with optional fields the model cannot go back to one it has passed, and drops it
+    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
+
+
+def maybe(schema):
+    """The value, or null when the words do not say it."""
+    return {"anyOf": [schema, {"type": "null"}]}
+
+
+EVENTS = ["Wedding", "Reception", "Engagement", "Haldi", "Mehendi", "Sangeet", "Birthday", "Corporate"]
+THEMES = ["Rani pink & gold", "Maroon & ivory", "Haldi yellow", "Mehendi green", "Peacock blue", "Pink & white", "Red & gold", "Blue & silver", "Pastel", "Marigold & green"]
 
 
 SCHEMA = obj({
-    "event": one_of("Wedding", "Reception", "Engagement", "Haldi", "Mehendi", "Sangeet", "Birthday", "Corporate"),
-    "guests": {"type": "integer"},
-    "hall": obj({"width": {"type": "number"}, "length": {"type": "number"}, "height": {"type": "number"}}),
-    "entrance": one_of(*DIRECTIONS),
-    "stage": obj({"type": one_of("none", "platform", "mandap", "royal", "jhoola", "sweetheart", "led", "round", "runway"), "wall": one_of(*DIRECTIONS), "facing": one_of(*DIRECTIONS)}),
-    "seating": one_of("rows", "round", "banquet", "floor", "standing"),
-    "theme": one_of("Rani pink & gold", "Maroon & ivory", "Haldi yellow", "Mehendi green", "Peacock blue", "Pink & white", "Red & gold", "Blue & silver", "Pastel", "Marigold & green"),
-    "photoWall": obj({"kind": one_of("flowers", "balloons"), "wall": one_of(*DIRECTIONS)}),
-    "balloons": many_of("arch", "garland", "columns", "heart", "wall"),
-    "florals": many_of("arch", "stands", "marigold", "wall"),
-    "lights": many_of("fairy", "drape", "uplighters"),
-    "traditional": many_of("toran", "rangoli", "lamps", "kalash", "banana", "urli", "umbrellas", "lanterns", "pandal"),
-    "atEntrance": many_of("carpet", "sign", "gate", "planters", "lamps"),
-    "message": {"type": "string"},
+    "event": maybe(one_of(*EVENTS)),
+    "guests": maybe({"type": "integer"}),
+    "hall": maybe(obj({"width": {"type": "number"}, "length": {"type": "number"}, "height": {"type": "number"}})),
+    "entrance": maybe(one_of(*DIRECTIONS)),
+    "stage": obj({"type": maybe(one_of("no stage", "platform", "mandap", "royal", "jhoola", "sweetheart", "led", "round", "runway")), "wall": maybe(one_of(*DIRECTIONS)), "facing": maybe(one_of(*DIRECTIONS))}),
+    "seating": maybe(one_of("rows", "round", "banquet", "floor", "standing")),
+    "theme": maybe(one_of(*THEMES)),
+    "photoWall": maybe(obj({"kind": maybe(one_of("flowers", "balloons")), "wall": maybe(one_of(*DIRECTIONS))})),
+    "balloons": maybe(many_of("arch", "garland", "columns", "heart", "wall")),
+    "florals": maybe(many_of("arch", "stands", "marigold", "wall")),
+    "lights": maybe(many_of("fairy", "drape", "uplighters")),
+    "traditional": maybe(many_of("toran", "rangoli", "lamps", "kalash", "banana", "urli", "umbrellas", "lanterns", "pandal")),
+    "atEntrance": maybe(many_of("carpet", "sign", "gate", "planters", "lamps")),
+    "message": maybe({"type": "string"}),
 })
 
-SYSTEM = """You fill in an event decoration brief from what an event manager says. They speak Kannada, English, or both mixed.
+SYSTEM = f"""You fill in an event decoration brief from what an event manager says. They speak Kannada, English, or both mixed.
+
+Answer with every field, in the order below.
 
 Rules:
-- Include a field only when the words say it. Never guess or fill in a usual choice. Leave everything else out.
+- Use null for everything the words do not say. Never guess or fill in a usual choice.
+- A list is [] only when they say they do not want that kind of thing. Not mentioned is null, not [].
 - Directions are compass directions. "wall" is the side something stands on; "facing" is the direction it looks.
   Give only the one that was said.
-- If they say they do not want something, give its empty list, or stage type "none" for no stage.
+- stage.type "no stage" only when they say they do not want a stage. A stage of unstated type is null.
 
 Fields:
+- event: {", ".join(EVENTS)}. Haldi is the turmeric ceremony.
+- guests: how many people are coming
+- hall: size in metres. entrance: the side of the hall the main door is on
 - stage.type: platform, mandap (the wedding canopy), royal (throne stage with arches), jhoola (flower swing),
   sweetheart (sofa), led (screen), round, runway (walkway from the stage)
 - seating: rows (chairs), round (round tables), banquet (long dining tables), floor (sitting on the floor),
   standing (standing tables)
+- theme: {", ".join(THEMES)}
+- photoWall: a backdrop to take photos in front of, made of flowers or balloons
 - balloons: arch at the door, garland behind the stage, columns at the stage, heart, wall (photo wall)
 - florals: arch over the aisle, stands along the aisle, marigold (flower curtain behind the stage), wall
 - lights: fairy (string lights), drape (curtains behind the stage), uplighters
@@ -69,8 +87,16 @@ Fields:
   kalash (pots), banana (banana plants), urli (bowls of floating flowers), umbrellas, lanterns,
   pandal (cloth draped over the ceiling)
 - atEntrance: carpet, sign (welcome board), gate, planters, lamps (lamp posts)
-- message: the text to write on the welcome sign, exactly as said
+- message: only the words they ask to have written on the welcome sign, exactly as said
 """
+
+
+def said(value):
+    """Drop what was not said (null). An empty list stays: it means 'none of these'."""
+    if not isinstance(value, dict):
+        return value
+    out = {k: said(v) for k, v in value.items()}
+    return {k: v for k, v in out.items() if v not in (None, "", {}, 0)}  # a size or count of 0 was not said
 
 
 def understand(text: str) -> dict:
@@ -78,7 +104,12 @@ def understand(text: str) -> dict:
             "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": text}]}
     req = urllib.request.Request(URL + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=600) as r:
-        return json.loads(json.load(r)["message"]["content"])
+        brief = said(json.loads(json.load(r)["message"]["content"]))
+    if brief.get("stage", {}).get("type") == "no stage":
+        brief["stage"]["type"] = "none"
+    if "message" in brief and "sign" not in brief.get("atEntrance", []):
+        brief["atEntrance"] = [*brief.get("atEntrance", []), "sign"]  # words for a sign mean there is a sign
+    return brief
 
 
 def facts(brief: dict) -> dict:
@@ -109,8 +140,9 @@ def compare(expected: dict, got: dict):
         else:
             ok = have.get(k) == v
         (right if ok else wrong).append(k)
-    # an empty value adds nothing
-    added = [k for k, v in have.items() if k not in want and v not in ([], "", None)]
+    # an invented empty list counts too: the design would read it as "none of these"
+    added = [k for k in have if k not in want]
+    added += [f"{k}+{item}" for k, v in want.items() if isinstance(v, list) and v for item in have.get(k, []) if item not in v]
     return right, wrong, added
 
 
