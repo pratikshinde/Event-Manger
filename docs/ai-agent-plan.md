@@ -128,10 +128,10 @@ are no recordings. `whisper-kannada-medium` was only checked to run (1.6 GB).
 
 | | Sentences fully right | Expected facts found | Facts invented |
 |---|---|---|---|
-| English | 5 of 6 | 21 of 21 | 1 |
-| Mixed | 6 of 7 | 21 of 21 | 1 |
-| Kannada | 3 of 7 | 12 of 19 | 1 |
-| All | 14 of 20 | 54 of 61 | 3 |
+| English | 4 of 6 | 21 of 21 | 2 |
+| Mixed | 5 of 7 | 20 of 21 | 1 |
+| Kannada | 3 of 7 | 12 of 19 | 3 |
+| All | 12 of 20 | 53 of 61 | 6 |
 
 Read these as optimistic. The first run got 31 of 61; the answer format and instructions were then corrected twice
 while looking at these same sentences. New sentences are needed for a fair figure. The Kannada also still needs a
@@ -139,6 +139,20 @@ native speaker's check. Kannada misses: "two hundred" read as 100, the words for
 into a stage type, and a direction dropped.
 
 Speech and understanding do not fit in 8 GB together, so they must take turns.
+
+**Video.** `../ai/test_video.py` runs both on the sound of a video. It was tried on a made-up 52 second video with a
+computer voice: the items, directions and sizes came through, but "please do not use any balloons" was lost and a name
+on the welcome sign was misheard. The picture is not looked at.
+
+**First real recordings (2026-12-17, two videos of 51 and 38 seconds, Kannada with English words).**
+
+- Writing the Kannada down failed with both speech models: garbled words and repeated phrases.
+- Having `whisper-large-v3` **translate to English**, in pieces of up to 12 seconds cut at pauses, gave clear text.
+  `test_video.py` now does this and builds the brief from the English.
+- The briefs were still partial. Found: 20 guests, and in one video each the chairs, the stage on the east side and the
+  door direction. Missed: the birthday party, and the other video's copy of those facts; one door direction was wrong.
+- Catering and water were asked for in both. They are now decor items (tab "Catering") and brief fields, and both
+  videos pick them up. One video puts them on the east, which is wrong; the other says north-west, which is right.
 
 ## How accuracy is measured
 

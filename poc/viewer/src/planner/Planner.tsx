@@ -22,7 +22,7 @@ export const usePlanner = create<{ open: boolean; answers: Partial<Answers>; set
 if (import.meta.env.DEV) Object.assign(window, { __plan: generatePlan, __brief: planFromBrief });
 
 /** the questions asked here; the other directions only come from a design brief */
-type Id = Exclude<keyof Answers, 'entranceSide' | 'photoSide'>;
+type Id = Exclude<keyof Answers, 'entranceSide' | 'photoSide' | 'catering' | 'cateringSide'>;
 interface Option {
   value: string;
   label: string;

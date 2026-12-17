@@ -5,7 +5,7 @@ import type { SceneItem } from '../scene/schema';
 // how to draw it and how to price it. Adding a new kind of decor = registering one more of these.
 // The palette shows one category at a time, so every variant must declare which category it belongs to.
 
-export const CATEGORIES = ['Indian', 'Stages', 'Balloons', 'Seating', 'Florals', 'Lights & Drapes', 'Entrance & Outdoor'] as const;
+export const CATEGORIES = ['Indian', 'Stages', 'Balloons', 'Seating', 'Catering', 'Florals','Lights & Drapes', 'Entrance & Outdoor'] as const;
 export type Category = (typeof CATEGORIES)[number];
 
 export type ParamSpec =

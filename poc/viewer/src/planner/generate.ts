@@ -34,6 +34,10 @@ export interface Answers {
   entranceSide?: Direction;
   /** compass side wished for a photo wall */
   photoSide?: Direction;
+  /** food and water for the guests: 'counter', 'water' */
+  catering?: string[];
+  /** compass side or corner for them; default: the right-hand wall near the entrance */
+  cateringSide?: Direction;
 }
 
 export const THEMES = {
@@ -136,6 +140,11 @@ function turnHall(h: HallSpec, side: SideStage): HallSpec {
       return { ...o, fromLeft: Math.min(...ends) };
     });
   }
+  room.fixtures = h.fixtures?.map((f) => {
+    const [x, z] = spin(...planToWorld(h, f.x + f.width / 2, f.y + f.depth / 2), back);
+    const [width, depth] = [f.depth, f.width];
+    return { ...f, width, depth, x: x + size.width / 2 - width / 2, y: size.length / 2 - z - depth / 2, wall: TURNED[side][f.wall] };
+  });
   room.pillars = h.pillars.map((p) => {
     const [x, z] = spin(...planToWorld(h, p.x, p.y), back);
     return { x: x + size.width / 2, y: size.length / 2 - z, size: p.size };
@@ -194,7 +203,7 @@ export function generatePlan(a: Answers, currentHall: HallSpec | null): Plan | {
   // ---------- stage ----------
   const base = fixed ? fixed.height : 0; // decor on a fixed stage starts this high
   const sw = fixed ? fixed.maxX - fixed.minX : clamp(W * 0.55, 2.4, 12);
-  const sd = fixed ? fixed.maxZ - fixed.minZ : small ? clamp(L * 0.25, 1, 1.8) : clamp(L * 0.22, 1.8, 5);
+  const sd = fixed ? fixed.maxZ - fixed.minZ : small ? clamp(L * (L < 5.5 ? 0.2 : 0.25), 1, 1.8) : clamp(L * 0.22, 1.8, 5);
   const cx = fixed ? (fixed.minX + fixed.maxX) / 2 : 0;
   const stageBack = fixed ? fixed.minZ : -L / 2 + (small ? 0.15 : 0.35);
   const stageMid = stageBack + sd / 2;
@@ -282,12 +291,105 @@ export function generatePlan(a: Answers, currentHall: HallSpec | null): Plan | {
     room.walls[wall]
       .filter((o) => o.type === 'door')
       .map((o) => {
-        const ends = [o.fromLeft, o.fromLeft + o.width].map((d) => onWall(room, wall, d)[1]);
-        const depth = angle && wall === TURNED[stageWall].entrance ? W / 2 : 1.5;
+        let ends = [o.fromLeft, o.fromLeft + o.width].map((d) => onWall(room, wall, d)[1]);
+        const walkway = angle && wall === TURNED[stageWall].entrance;
+        // people coming through a wide gate do not need its whole width kept free
+        if (walkway && o.width > 2.5) {
+          const mid = (ends[0] + ends[1]) / 2;
+          ends = [mid - 0.6, mid + 0.6];
+        }
+        // with no aisle to walk to, a small room only needs a clear step inside the door
+        const depth = walkway ? (aisle > 0 ? W / 2 : 1) : 1.5;
         const x0 = wall === 'left' ? -W / 2 : W / 2 - depth;
         return { x0, x1: x0 + depth, z0: Math.min(...ends), z1: Math.max(...ends) };
       }),
   );
+  // stairs and built-in cabinets: nothing is set out on them
+  const built = [
+    ...(room.fixtures ?? []).map((f) => {
+      const [x0, z1] = planToWorld(room, f.x, f.y);
+      return { x0, x1: x0 + f.width, z0: z1 - f.depth, z1 };
+    }),
+  ];
+  clear.push(...built);
+  /** those and the pillars, which catering must not stand in either */
+  const solid = [...built, ...pillars.map((p) => ({ x0: p.x - p.r, x1: p.x + p.r, z0: p.z - p.r, z1: p.z + p.r }))];
+  /** stretches of the side walls already in use, as ranges of z */
+  const taken: Record<'left' | 'right', P2[]> = { left: [], right: [] };
+
+  // ---------- catering ----------
+  // In the corner or side asked for, against a side wall or the wall at the back of the seats, with room in front to
+  // serve. Seating keeps out of it.
+  const catering = a.catering ?? [];
+  if (catering.length) {
+    // degrees clockwise from the stage wall, seen from above
+    const turn = a.cateringSide ? (degreesOf(a.cateringSide) - degreesOf(wallDirection(bearing, stageWall)) + 360) % 360 : 135;
+    const across = Math.round(Math.sin((turn * Math.PI) / 180)); // -1 left, 1 right, 0 neither
+    const along = Math.round(Math.cos((turn * Math.PI) / 180)); // 1 stage end, -1 entrance end, 0 middle
+    const first: SideStage = across < 0 ? 'left' : 'right';
+    const second: SideStage = first === 'left' ? 'right' : 'left';
+    if (a.cateringSide && across === 0 && along >= 0) notes.push(`Catering goes along a side wall, so it is at the ${capital(a.cateringSide)} end of one.`);
+    const DEPTH = 0.7;
+    const SERVE = 0.6;
+    const backTaken: P2[] = [];
+    /** stretches of the entrance-end wall that doors need, as ranges of x */
+    const backDoors = room.walls.entrance
+      .filter((o) => o.type === 'door')
+      .map((o) => {
+        const ends = [o.fromLeft, o.fromLeft + o.width].map((d) => onWall(room, 'entrance', d)[0]);
+        return [Math.min(...ends) - 0.3, Math.max(...ends) + 0.3] as P2;
+      });
+    /** how much of a wall a corner takes up */
+    const CORNER = DEPTH + 0.15;
+    const stand = (typeId: 'cateringCounter' | 'waterStation', full: number) => {
+      const name = typeId === 'cateringCounter' ? 'catering counter' : 'water station';
+      /** say so when it could not go where it was asked for */
+      const check = (x: number, z: number) => {
+        if (a.cateringSide && (across * x < -0.01 || -along * z < -0.01)) notes.push(`There was no room for the ${name} on the ${capital(a.cateringSide)} side, so it is elsewhere.`);
+      };
+      const colours: Record<string, string> = typeId === 'cateringCounter' ? { clothColor: t.cloth, runnerColor: t.deep } : { clothColor: t.cloth };
+      // first only the half of each wall that belongs to the corner asked for, then anywhere there is room
+      const walls = across === 0 && along < 0 ? (['back', first, second] as const) : ([first, ...(along < 0 ? (['back'] as const) : []), second] as const);
+      // a counter may be shortened to stay on the wall asked for, rather than move across the hall
+      const sizes = typeId === 'cateringCounter' && full > 1.2 ? [full, 1.2] : [full];
+      for (const [wall, len, anywhere] of [false, true].flatMap((any) => walls.flatMap((w) => sizes.map((l) => [w, l, any] as const)))) {
+        const span: P2 = typeId === 'cateringCounter' ? [len, 0] : [0, 0];
+        const half = wall === 'back' ? W / 2 : L / 2;
+        const reach = DEPTH + SERVE;
+        const inFront = solid
+          .filter((s) => (wall === 'back' ? s.z1 > L / 2 - reach : wall === 'left' ? s.x0 < -W / 2 + reach : s.x1 > W / 2 - reach))
+          .map((s) => (wall === 'back' ? [s.x0, s.x1] : [s.z0, s.z1]) as P2);
+        const used = [...(wall === 'back' ? [...backDoors, ...backTaken] : [...doorRanges(room, wall), ...taken[wall]]), ...inFront];
+        const wanted = wall === 'back' ? across : -along; // which end of this wall: -1 low, 1 high
+        const spots = freeRanges(-half + 0.15, half - 0.15, used).filter(([u, v]) => v - u >= len && (anywhere || wanted === 0 || (wanted > 0 ? v - len / 2 > 0 : u + len / 2 < 0)));
+        if (!spots.length) continue;
+        if (wall === 'back') {
+          const [u, v] = across > 0 ? spots[spots.length - 1] : spots[0];
+          const x = across > 0 ? v - len / 2 : across < 0 ? u + len / 2 : (u + v) / 2;
+          add(typeId, x, L / 2 - DEPTH / 2 - 0.05, colours, span, Math.PI);
+          backTaken.push([x - len / 2 - 0.2, x + len / 2 + 0.2]);
+          for (const s of ['left', 'right'] as const) if (s === 'left' ? x - len / 2 < -W / 2 + CORNER : x + len / 2 > W / 2 - CORNER) taken[s].push([L / 2 - CORNER, L / 2]);
+          check(x, L / 2);
+          clear.push({ x0: x - len / 2, x1: x + len / 2, z0: L / 2 - DEPTH - SERVE, z1: L / 2 });
+        } else {
+          const [u, v] = along > 0 ? spots[0] : spots[spots.length - 1];
+          const z = along > 0 ? u + len / 2 : along < 0 ? v - len / 2 : (u + v) / 2;
+          const sign = wall === 'left' ? -1 : 1;
+          add(typeId, sign * (W / 2 - DEPTH / 2 - 0.05), z, colours, span, (-sign * Math.PI) / 2);
+          taken[wall].push([z - len / 2 - 0.2, z + len / 2 + 0.2]);
+          if (z + len / 2 > L / 2 - CORNER) backTaken.push(sign < 0 ? [-W / 2, -W / 2 + CORNER] : [W / 2 - CORNER, W / 2]);
+          check(sign, z);
+          const edge = sign * (W / 2 - DEPTH - SERVE);
+          clear.push({ x0: Math.min(edge, sign * (W / 2)), x1: Math.max(edge, sign * (W / 2)), z0: z - len / 2, z1: z + len / 2 });
+        }
+        return;
+      }
+      notes.push(`There was no free wall space for the ${name}.`);
+    };
+    if (catering.includes('counter')) stand('cateringCounter', Math.round(clamp(L * 0.3, 1.8, 4) * 10) / 10);
+    if (catering.includes('water')) stand('waterStation', 1.2);
+  }
+
   const inTheWay = (x: number, z: number, hw: number, hd: number) =>
     pillars.some((p) => Math.abs(p.x - x) < hw + p.r && Math.abs(p.z - z) < hd + p.r) || clear.some((c) => x + hw > c.x0 && x - hw < c.x1 && z + hd > c.z0 && z - hd < c.z1);
   const guests = Math.max(0, Math.round(a.guests));
@@ -303,39 +405,56 @@ export function generatePlan(a: Answers, currentHall: HallSpec | null): Plan | {
 
   const rows = () => {
     const SP = 0.5;
-    const RG = 0.9;
-    const open: { x: number; n: number; z: number; rows: number }[] = [];
-    for (let z = front + RG / 2; z + RG / 2 <= back + 1e-6 && seats < guests; z += RG) {
-      const cuts = [
-        ...pillars.filter((p) => Math.abs(p.z - z) < p.r + 0.45).map((p) => [p.x - p.r - 0.25, p.x + p.r + 0.25] as P2),
-        ...clear.filter((c) => z + 0.45 > c.z0 && z - 0.45 < c.z1).map((c) => [c.x0, c.x1] as P2),
-      ];
-      const half = (from: number, to: number, towardsMiddle: 'low' | 'high') =>
-        freeRanges(from, to, cuts)
-          .map(([u, v]) => ({ u, v, cap: Math.floor((v - u) / SP + 1e-6), towardsMiddle }))
-          .filter((r) => r.cap > 0);
-      const edge = W / 2 - side;
-      const sides = aisle > 0 ? [half(-edge, -aisle / 2, 'high'), half(aisle / 2, edge, 'low')] : [half(-edge, edge, 'low')];
-      const caps = sides.map((s) => s.reduce((n, r) => n + r.cap, 0));
-      let want = Math.min(guests - seats, caps.reduce((x, y) => x + y, 0));
-      // a part-filled last row is shared between the two sides
-      const take = caps.map((c) => 0 * c);
-      for (let i = 0; want > 0; i = (i + 1) % caps.length) if (take[i] < caps[i]) (take[i]++, want--);
-      sides.forEach((ranges, s) => {
-        let left = take[s];
-        const ordered = sides.length === 2 && s === 0 ? [...ranges].reverse() : ranges; // fill from the aisle outwards
-        for (const r of ordered) {
-          const n = Math.min(left, r.cap);
-          if (!n) continue;
-          left -= n;
-          seats += n;
-          const x = sides.length === 1 ? (r.u + r.v) / 2 : r.towardsMiddle === 'high' ? r.v - (n * SP) / 2 : r.u + (n * SP) / 2;
-          const same = open.find((b) => Math.abs(b.x - x) < 0.001 && b.n === n && Math.abs(b.z + b.rows * RG - z) < 0.001);
-          if (same) same.rows++;
-          else open.push({ x, n, z, rows: 1 });
-        }
-      });
+    /** the chairs with rows this far apart, added to any seats already there */
+    const fill = (RG: number) => {
+      const before = seats;
+      const open: { x: number; n: number; z: number; rows: number }[] = [];
+      for (let z = front + RG / 2; z + RG / 2 <= back + 1e-6 && seats < guests; z += RG) {
+        const cuts = [
+          ...pillars.filter((p) => Math.abs(p.z - z) < p.r + 0.45).map((p) => [p.x - p.r - 0.25, p.x + p.r + 0.25] as P2),
+          ...clear.filter((c) => z + 0.45 > c.z0 && z - 0.45 < c.z1).map((c) => [c.x0, c.x1] as P2),
+        ];
+        const half = (from: number, to: number, towardsMiddle: 'low' | 'high') =>
+          freeRanges(from, to, cuts)
+            .map(([u, v]) => ({ u, v, cap: Math.floor((v - u) / SP + 1e-6), towardsMiddle }))
+            .filter((r) => r.cap > 0);
+        const edge = W / 2 - side;
+        const sides = aisle > 0 ? [half(-edge, -aisle / 2, 'high'), half(aisle / 2, edge, 'low')] : [half(-edge, edge, 'low')];
+        const caps = sides.map((s) => s.reduce((n, r) => n + r.cap, 0));
+        let want = Math.min(guests - seats, caps.reduce((x, y) => x + y, 0));
+        // a part-filled last row is shared between the two sides
+        const take = caps.map((c) => 0 * c);
+        for (let i = 0; want > 0; i = (i + 1) % caps.length) if (take[i] < caps[i]) (take[i]++, want--);
+        sides.forEach((ranges, s) => {
+          let left = take[s];
+          const ordered = sides.length === 2 && s === 0 ? [...ranges].reverse() : ranges; // fill from the aisle outwards
+          for (const r of ordered) {
+            const n = Math.min(left, r.cap);
+            if (!n) continue;
+            left -= n;
+            seats += n;
+            const x = sides.length === 1 ? (r.u + r.v) / 2 : r.towardsMiddle === 'high' ? r.v - (n * SP) / 2 : r.u + (n * SP) / 2;
+            const same = open.find((b) => Math.abs(b.x - x) < 0.001 && b.n === n && Math.abs(b.z + b.rows * RG - z) < 0.001);
+            if (same) same.rows++;
+            else open.push({ x, n, z, rows: 1 });
+          }
+        });
+      }
+      const total = seats;
+      seats = before;
+      return { open, total, RG };
+    };
+    let best = fill(0.9);
+    // a small room takes more rows when they are set a little closer
+    if (small && best.total < guests) {
+      const close = fill(0.75);
+      if (close.total > best.total) {
+        best = close;
+        notes.push('The rows are closer together than usual, so that more people can sit.');
+      }
     }
+    const { open, RG } = best;
+    seats = best.total;
     for (const b of open)
       add('chairRows', b.x, b.z + ((b.rows - 1) * RG) / 2, { seatSpacing: SP, rowSpacing: RG, aisleEvery: 0, chairColor: t.chair }, [b.n * SP + 0.002, b.rows * RG + 0.002]);
   };
@@ -413,7 +532,7 @@ export function generatePlan(a: Answers, currentHall: HallSpec | null): Plan | {
   const balloon = { color1: t.p, color2: t.s, color3: t.a };
   const petals = { flower1: t.p, flower2: t.s };
 
-  if (has(a.balloons, 'arch')) addAtDoor('balloonArch', doorX, realL / 2 + 0.8, { ...balloon, height: 3 }, [doorW + 0.8, 0]);
+  if (has(a.balloons, 'arch')) addAtDoor('balloonArch', doorX, realL / 2 + 0.8, { ...balloon, height: Math.min(3, H), ...(small && { size: 0.13, spread: 0.14 }) }, [doorW + (small ? 0.2 : 0.8), 0]);
   if (has(a.balloons, 'garland')) add('balloonGarland', cx, behind + 0.35, { ...balloon, height: over(2.6, 1) }, [Math.max(1.5, wide - 0.4), 0]);
   if (has(a.balloons, 'columns')) {
     const z = stage === 'none' && !fixed ? -L / 2 + 0.6 : stageFront - 0.35;
@@ -427,7 +546,6 @@ export function generatePlan(a: Answers, currentHall: HallSpec | null): Plan | {
   if (has(a.lights, 'drape')) add('drapeCurtain', cx, behind + 0.02 - (fixed ? 0 : 0.15), { color: t.s, valance: t.deep, height: over(3.2, 2) }, [Math.min(W - 0.4, wide + 0.6), 0]);
 
   // photo walls go against a side wall, as near the entrance as the doors allow
-  const taken: Record<'left' | 'right', P2[]> = { left: [], right: [] };
   const wished = a.photoSide ? TURNED[stageWall][wallTowards(bearing, a.photoSide)] : null;
   const photoWall = (typeId: string, usual: 'left' | 'right', params: Record<string, number | string>) => {
     const prefer = wished === 'left' || wished === 'right' ? wished : usual;

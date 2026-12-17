@@ -17,10 +17,13 @@ $env:OLLAMA_MODELS = "$PWD\ollama"; $env:OLLAMA_HOST = "127.0.0.1:11435"; ollama
 Then, in another terminal:
 
 ```powershell
+.\.venv\Scripts\python.exe test_video.py recordings\hall1.mp4
 .\.venv\Scripts\python.exe transcribe.py recording.m4a
 .\.venv\Scripts\python.exe understand.py "Put the mandap on the west side"
 .\.venv\Scripts\python.exe understand.py --eval
 ```
+
+`test_video.py` translates what it hears to English before filling in the brief, and keeps both texts in the result file.
 
 Test results are in `../docs/ai-agent-plan.md`. `whisper-kannada-medium` gives text only, without times.
 

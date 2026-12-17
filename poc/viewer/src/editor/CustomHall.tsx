@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { useEditor } from '../scene/store';
 import { capital, hallBearing, wallDirection } from '../venue/compass';
 import { WALL_NAMES, WALL_T, onWall, planToWorld, stageRect, wallFrame, wallLength, type HallSpec, type WallName } from '../venue/hall';
-import { floorTexture, grassTexture, pavingTexture } from './textures';
+import { checkerTexture, floorTexture, grassTexture, pavingTexture } from './textures';
+import { Fixtures, OpeningFill } from './Fixtures';
 
 // The hall built from measurements: floor, walls with real door and window openings, pillars and the fixed stage.
 // In the Plan view it also carries the dimensions, so the manager designs on a to-scale drawing.
@@ -54,7 +55,10 @@ function Walls({ hall, ghost, plan }: { hall: HallSpec; ghost: boolean; plan: bo
             <WallBox key={`u${i}`} hall={hall} wall={w} a={o.fromLeft} b={end} y0={0} y1={o.sill}>{solid()}</WallBox>,
             <WallBox key={`o${i}`} hall={hall} wall={w} a={o.fromLeft} b={end} y0={top} y1={H}>{solid()}</WallBox>,
           );
-          if (o.type === 'window') {
+          if (o.style && !plan) parts.push(<OpeningFill key={`f${i}`} hall={hall} wall={w} opening={o} />);
+          if (o.style === 'grille' || o.style === 'gate') {
+            // bars and gate leaves are the whole of it: no glass and no timber frame
+          } else if (o.type === 'window') {
             parts.push(
               <WallBox key={`g${i}`} hall={hall} wall={w} a={o.fromLeft} b={end} y0={o.sill} y1={top} thick={0.04}>
                 <meshStandardMaterial color="#9ec3e6" emissive="#7fa6cf" emissiveIntensity={0.35} roughness={0.1} metalness={0.4} transparent opacity={0.5} />
@@ -84,7 +88,7 @@ function Walls({ hall, ghost, plan }: { hall: HallSpec; ghost: boolean; plan: bo
 
 function Interior({ hall, inside }: { hall: HallSpec; inside: boolean }) {
   const { width: w, length: l, height: h } = hall.size;
-  const floor = useTex(() => floorTexture([w / 2, l / 2]), `${w}x${l}`);
+  const floor = useTex(() => (hall.floor === 'checker' ? checkerTexture([w / 0.6, l / 0.6]) : floorTexture([w / 2, l / 2])), `${w}x${l}${hall.floor ?? ''}`);
   const stage = stageRect(hall);
   const lamps = [-w / 4, w / 4].flatMap((x) => [-l / 4, l / 4].map((z) => [x, z] as const));
   return (
@@ -98,10 +102,11 @@ function Interior({ hall, inside }: { hall: HallSpec; inside: boolean }) {
         return (
           <mesh key={i} position={[x, h / 2, z]} castShadow receiveShadow raycast={noRaycast}>
             <boxGeometry args={[p.size, h, p.size]} />
-            <meshStandardMaterial color="#f1ece1" roughness={0.75} />
+            <meshStandardMaterial color={hall.pillarColor ?? '#f1ece1'} roughness={0.75} />
           </mesh>
         );
       })}
+      <Fixtures hall={hall} />
       {stage && (
         <mesh position={[(stage.minX + stage.maxX) / 2, stage.height / 2, (stage.minZ + stage.maxZ) / 2]} castShadow receiveShadow raycast={noRaycast}>
           <boxGeometry args={[stage.maxX - stage.minX, stage.height, stage.maxZ - stage.minZ]} />

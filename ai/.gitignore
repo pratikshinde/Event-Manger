@@ -4,3 +4,4 @@ models/
 ollama/
 tmp/
 __pycache__/
+recordings/

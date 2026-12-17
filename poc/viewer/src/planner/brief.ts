@@ -23,6 +23,9 @@ export interface DesignBrief {
   traditional?: string[];
   atEntrance?: string[];
   message?: string;
+  /** food and water, and the side or corner of the hall for them */
+  catering?: ('counter' | 'water')[];
+  cateringSide?: Direction;
 }
 
 /** Fill in whatever the brief does not say with the usual choices for that kind of event. */
@@ -50,6 +53,8 @@ export function briefToAnswers(b: DesignBrief): Answers {
     stageSide: b.stage?.wall ?? (b.stage?.facing && opposite(b.stage.facing)),
     entranceSide: b.entrance,
     photoSide: b.photoWall?.wall,
+    catering: b.catering,
+    cateringSide: b.cateringSide,
   };
 }
 

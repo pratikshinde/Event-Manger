@@ -68,6 +68,24 @@ export const floorTexture = (repeat: [number, number]) =>
       }
   });
 
+/** Red and cream floor tiles, 0.3 m square: one texture tile is 0.6 m x 0.6 m. */
+export const checkerTexture = (repeat: [number, number]) =>
+  make(256, repeat, 'checker', (g, r, n) => {
+    const s = n / 2;
+    for (let y = 0; y < 2; y++)
+      for (let x = 0; x < 2; x++) {
+        const red = (x + y) % 2 === 0;
+        g.fillStyle = red ? '#a4574c' : '#e6dccd';
+        g.fillRect(x * s, y * s, s, s);
+        for (let k = 0; k < 260; k++) {
+          g.fillStyle = red ? `rgba(70,25,20,${r() * 0.16})` : `rgba(130,112,90,${r() * 0.14})`;
+          g.fillRect(x * s + r() * s, y * s + r() * s, 1 + r() * 3, 1 + r() * 3);
+        }
+        g.strokeStyle = 'rgba(90,75,60,0.45)';
+        g.strokeRect(x * s + 0.5, y * s + 0.5, s - 1, s - 1);
+      }
+  });
+
 /** Text on a coloured board (venue name, welcome signs). */
 export function textTexture(text: string, bg: string, fg: string, w = 1024, h = 320, border = '#d8b25a') {
   const c = document.createElement('canvas');

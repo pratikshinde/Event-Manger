@@ -16,6 +16,21 @@ export interface Opening {
   height: number;
   /** bottom of a window above the floor; 0 for doors */
   sill: number;
+  /** how it looks: a shut door, an open two-leaf gate, or bars. Default: open doorway, glazed window. */
+  style?: 'closed' | 'gate' | 'grille';
+  color?: string;
+}
+
+/** Something built into the space that guests and decor must keep off. Plan coordinates, like the stage. */
+export interface Fixture {
+  type: 'stairs' | 'cabinet';
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+  height: number;
+  /** the wall the stairs climb towards, or the wall a cabinet stands against */
+  wall: WallName;
 }
 
 export interface HallSpec {
@@ -28,6 +43,10 @@ export interface HallSpec {
   stage: { x: number; y: number; width: number; depth: number; height: number } | null;
   services: { name: string; wall: WallName; fromLeft: number }[];
   rules: string[];
+  fixtures?: Fixture[];
+  /** 'checker' draws small red and cream tiles */
+  floor?: 'checker';
+  pillarColor?: string;
 }
 
 export type V2 = [number, number];
@@ -67,6 +86,8 @@ export function mainDoorX(h: HallSpec): number | null {
 }
 
 type Result = { hall: HallSpec } | { error: string };
+
+const isColour = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 
 /** Read and check venue data from a file or the form. Returns a message a manager can act on when it is wrong. */
 export function parseHall(input: unknown): Result {
@@ -115,7 +136,10 @@ export function parseHall(input: unknown): Result {
       if (problems.length > before) continue;
       if (fromLeft + width > len + 1e-6) problems.push(`${label} does not fit: it ends ${(fromLeft + width).toFixed(2)} m along a ${len} m wall.`);
       else if (sill + height > size.height + 1e-6) problems.push(`${label} is taller than the ceiling.`);
-      else hall.walls[w].push({ type, name, fromLeft, width, height, sill });
+      else {
+        const style = (['closed', 'gate', 'grille'] as const).find((s) => s === o?.style);
+        hall.walls[w].push({ type, name, fromLeft, width, height, sill, ...(style && { style }), ...(isColour(o?.color) && { color: o.color }) });
+      }
     }
     hall.walls[w].sort((a, b) => a.fromLeft - b.fromLeft);
     hall.walls[w].forEach((o, i, all) => {
@@ -150,6 +174,24 @@ export function parseHall(input: unknown): Result {
     const w = WALL_NAMES.find((n) => n === s?.wall);
     if (w && Number.isFinite(Number(s.fromLeft))) hall.services.push({ name: String(s.name || 'Service').slice(0, 40), wall: w, fromLeft: Math.max(0, Math.min(wallLength(hall, w), Number(s.fromLeft))) });
   }
+
+  for (const [i, f] of (Array.isArray(d.fixtures) ? (d.fixtures as any[]) : []).entries()) {
+    const before = problems.length;
+    const type = f?.type === 'cabinet' ? 'cabinet' : 'stairs';
+    const label = `${type === 'cabinet' ? 'Cabinet' : 'Stairs'} ${i + 1}`;
+    const s = {
+      x: num(f?.x, `${label}: from left wall`, 0, size.width),
+      y: num(f?.y, `${label}: from entrance wall`, 0, size.length),
+      width: num(f?.width, `${label}: width`, 0.2, size.width),
+      depth: num(f?.depth, `${label}: depth`, 0.2, size.length),
+      height: num(f?.height, `${label}: height`, 0.2, size.height),
+    };
+    if (problems.length > before) continue;
+    if (s.x + s.width > size.width + 1e-6 || s.y + s.depth > size.length + 1e-6) problems.push(`${label} does not fit inside the hall.`);
+    else (hall.fixtures ??= []).push({ type, ...s, wall: WALL_NAMES.find((n) => n === f?.wall) ?? 'right' });
+  }
+  if (d.floor === 'checker') hall.floor = 'checker';
+  if (isColour(d.pillarColor)) hall.pillarColor = d.pillarColor;
 
   return problems.length ? { error: problems.slice(0, 4).join(' ') } : { hall };
 }

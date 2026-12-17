@@ -25,7 +25,7 @@ function draftFrom(h: HallSpec | null): Draft {
     length: str(h?.size.length ?? 14),
     height: str(h?.size.height ?? 4),
     openings: h
-      ? WALL_NAMES.flatMap((wall) => h.walls[wall].map((o) => ({ wall, type: o.type, name: o.name, fromLeft: str(o.fromLeft), width: str(o.width), height: str(o.height), sill: str(o.sill) })))
+      ? WALL_NAMES.flatMap((wall) => h.walls[wall].map((o) => ({ wall, type: o.type, name: o.name, fromLeft: str(o.fromLeft), width: str(o.width), height: str(o.height), sill: str(o.sill), style: str(o.style), color: str(o.color) })))
       : [{ wall: 'entrance', type: 'door', name: 'Main door', fromLeft: '8.75', width: '2.5', height: '2.6', sill: '0' }],
     pillars: h?.pillars.map((p) => ({ x: str(p.x), y: str(p.y), size: str(p.size) })) ?? [],
     hasStage: !!h?.stage,
@@ -96,6 +96,10 @@ export function HallForm() {
       services: hall?.services ?? [],
       rules: hall?.rules ?? [],
       bearing: hall?.bearing,
+      // the form does not edit these: keep them, leaving out any that no longer fit
+      floor: hall?.floor,
+      pillarColor: hall?.pillarColor,
+      fixtures: hall?.fixtures?.filter((f) => f.x + f.width <= Number(draft.width) && f.y + f.depth <= Number(draft.length) && f.height <= Number(draft.height)),
     });
   };
 

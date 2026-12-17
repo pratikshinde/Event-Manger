@@ -47,6 +47,7 @@ SCHEMA = obj({
     "guests": maybe({"type": "integer"}),
     "hall": maybe(obj({"width": {"type": "number"}, "length": {"type": "number"}, "height": {"type": "number"}})),
     "entrance": maybe(one_of(*DIRECTIONS)),
+    "facingFromDoor": maybe(one_of(*DIRECTIONS)),
     "stage": obj({"type": maybe(one_of("no stage", "platform", "mandap", "royal", "jhoola", "sweetheart", "led", "round", "runway")), "wall": maybe(one_of(*DIRECTIONS)), "facing": maybe(one_of(*DIRECTIONS))}),
     "seating": maybe(one_of("rows", "round", "banquet", "floor", "standing")),
     "theme": maybe(one_of(*THEMES)),
@@ -57,6 +58,9 @@ SCHEMA = obj({
     "traditional": maybe(many_of("toran", "rangoli", "lamps", "kalash", "banana", "urli", "umbrellas", "lanterns", "pandal")),
     "atEntrance": maybe(many_of("carpet", "sign", "gate", "planters", "lamps")),
     "message": maybe({"type": "string"}),
+    "foodCounter": maybe({"type": "boolean"}),
+    "waterService": maybe({"type": "boolean"}),
+    "cateringSide": maybe(one_of(*DIRECTIONS)),
 })
 
 SYSTEM = f"""You fill in an event decoration brief from what an event manager says. They speak Kannada, English, or both mixed.
@@ -73,7 +77,8 @@ Rules:
 Fields:
 - event: {", ".join(EVENTS)}. Haldi is the turmeric ceremony.
 - guests: how many people are coming
-- hall: size in metres. entrance: the side of the hall the main door is on
+- hall: size in metres. entrance: the side of the hall the main door is on, when they name that side
+- facingFromDoor: the direction they face while standing at the main door looking in
 - stage.type: platform, mandap (the wedding canopy), royal (throne stage with arches), jhoola (flower swing),
   sweetheart (sofa), led (screen), round, runway (walkway from the stage)
 - seating: rows (chairs), round (round tables), banquet (long dining tables), floor (sitting on the floor),
@@ -88,6 +93,9 @@ Fields:
   pandal (cloth draped over the ceiling)
 - atEntrance: carpet, sign (welcome board), gate, planters, lamps (lamp posts)
 - message: only the words they ask to have written on the welcome sign, exactly as said
+- foodCounter: true when they ask for catering, food or a buffet
+- waterService: true when they ask for water or a water service
+- cateringSide: the side or corner where the food or water should be
 """
 
 
@@ -105,6 +113,12 @@ def understand(text: str) -> dict:
     req = urllib.request.Request(URL + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=600) as r:
         brief = said(json.loads(json.load(r)["message"]["content"]))
+    wanted = [name for key, name in (("foodCounter", "counter"), ("waterService", "water")) if brief.pop(key, None)]
+    if wanted:
+        brief["catering"] = wanted
+    faced = brief.pop("facingFromDoor", None)
+    if faced and "entrance" not in brief:
+        brief["entrance"] = DIRECTIONS[(DIRECTIONS.index(faced) + 4) % 8]  # the door is behind them
     if brief.get("stage", {}).get("type") == "no stage":
         brief["stage"]["type"] = "none"
     if "message" in brief and "sign" not in brief.get("atEntrance", []):

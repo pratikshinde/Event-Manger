@@ -10,6 +10,8 @@ import './types/balloonsMore';
 import './types/roundTable';
 import './types/chairRows';
 import './types/seatingMore';
+// Food and water
+import './types/catering';
 // Florals, lights and drapes, entrance
 import './types/florals';
 import './types/lightsDrapes';
