@@ -265,3 +265,28 @@ export function CustomHall({ hall, ghost, inside, plan, showPerson }: { hall: Ha
     </group>
   );
 }
+
+
+/** The measured hall seen together with its photo detail layer (a "*.detail.venue.splat"): the floor and every editable object
+ *  are drawn here, while walls, drapes, ceiling and stage decor come from the photo layer. */
+export function DetailHall({ hall }: { hall: HallSpec }) {
+  const { width: w, length: l } = hall.size;
+  return (
+    <group>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]} receiveShadow raycast={noRaycast}>
+        <planeGeometry args={[w, l]} />
+        <meshStandardMaterial color={hall.floorColor ?? '#b9a58a'} roughness={0.6} />
+      </mesh>
+      {hall.pillars.map((p, i) => {
+        const [x, z] = planToWorld(hall, p.x, p.y);
+        return (
+          <mesh key={i} position={[x, hall.size.height / 2, z]} castShadow receiveShadow raycast={noRaycast}>
+            <boxGeometry args={[p.size, hall.size.height, p.size]} />
+            <meshStandardMaterial color={hall.pillarColor ?? '#f1ece1'} roughness={0.75} />
+          </mesh>
+        );
+      })}
+      <Fixtures hall={hall} />
+    </group>
+  );
+}

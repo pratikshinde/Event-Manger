@@ -45,3 +45,6 @@ __pycache__/
 
 # ...except the small synthetic test scan the viewer's "Try sample" button loads (made by pipeline/make-sample-splat.mjs)
 !poc/viewer/public/samples/sample-venue.splat
+
+# Third-party code cloned by setup (MapAnything, Apache-2.0); fetched again with: git clone https://github.com/facebookresearch/map-anything ai/vendor/map-anything
+ai/vendor/

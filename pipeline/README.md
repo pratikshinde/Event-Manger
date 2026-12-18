@@ -21,6 +21,22 @@ design on. Quality depends heavily on the footage.
 - To check a run: `ns-eval --load-config <config.yml> --output-path m.json --render-output-path renders` inside the
   distro writes real-frame and rendered pairs.
 
+## Speed (2026-12-18, 300 frames from two phone videos of a small porch, RTX 5050 8 GB)
+
+| Settings | Total | Picture, held-out frames (PSNR / SSIM / LPIPS) |
+|---|---|---|
+| Old: exhaustive matching, incremental mapper, 15,000 steps | 47 min | 20.9 / 0.73 / 0.42 |
+| **Now the default:** sequential matching, global mapper, 15,000 steps | **20 min** | **21.6 / 0.76 / 0.37** |
+| `FAST=1`: the default with 7,000 steps | 11 min | 17.8 / 0.65 / 0.63 |
+| `PREVIEW=1`: 100 frames, 1000 px wide, 3,500 steps | 2 min | 17.8 / 0.67 / 0.44 (a different, smaller held-out set: not like for like) |
+
+- The loss in `FAST=1` came from the 7,000 steps, not from the faster camera solving.
+- The camera step depends on the footage: 4 to 5 min on the porch frames, but 24 min on a 90 s handheld walk through a
+  house (Wikimedia Commons, CC BY-SA 4.0, Acabashi) with people and fast turns. `PREVIEW=1` on that video took 3 min but
+  placed only 61 of 100 frames, and the corridor render was streaky.
+- The estimated size (it assumes a 1.5 m camera height) changed between runs of the same frames (6.9 x 8.4, 6.0 x 10.3,
+  9.5 x 13.2 m): do not trust it until one real length has been measured.
+
 ## What is done and what is not
 
 | Item | State |

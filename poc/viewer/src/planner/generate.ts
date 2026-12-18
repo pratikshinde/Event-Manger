@@ -306,7 +306,7 @@ export function generatePlan(a: Answers, currentHall: HallSpec | null): Plan | {
   );
   // stairs and built-in cabinets: nothing is set out on them
   const built = [
-    ...(room.fixtures ?? []).map((f) => {
+    ...(room.fixtures ?? []).filter((f) => !(f.type === 'item' && ((f.elev ?? 0) >= 0.9 || f.kind === 'rug' || f.kind === 'painting' || f.kind === 'mirror'))).map((f) => {
       const [x0, z1] = planToWorld(room, f.x, f.y);
       return { x0, x1: x0 + f.width, z0: z1 - f.depth, z1 };
     }),

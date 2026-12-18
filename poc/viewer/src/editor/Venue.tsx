@@ -7,7 +7,7 @@ import { rng } from '../decor/util';
 import { Mass, type Pt } from '../decor/parts';
 import { DOOR, HALL } from './shared';
 import { floorTexture, grassTexture, pavingTexture, textTexture } from './textures';
-import { CustomHall } from './CustomHall';
+import { CustomHall, DetailHall } from './CustomHall';
 import { usePresent } from '../present/Present';
 
 const noRaycast = () => null;
@@ -205,6 +205,7 @@ export function Venue() {
   const clearWalls = useEditor((s) => s.clearWalls);
   const showPerson = useEditor((s) => s.showPerson);
   const scanOn = useScan((s) => s.file !== null);
+  const detail = useScan((s) => !!s.file && s.file.name.includes('.detail.'));
   const hall = useEditor((s) => s.hall);
   const stop = usePresent((s) => (mode === 'present' ? s.stops[s.i] : undefined));
   const inside = stop ? !stop.open : isPreview(mode);
@@ -214,6 +215,7 @@ export function Venue() {
   return (
     <group>
       <Sky sunPosition={[40, 80, 33]} turbidity={5} rayleigh={1.1} mieCoefficient={0.004} />
+      {scanOn && detail && hall && <DetailHall hall={hall} />}
       {scanOn ? (
         // With a scan, only a shadow catcher stays so that decor still throws shadows on the real floor.
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.002, 0]} receiveShadow raycast={noRaycast}>

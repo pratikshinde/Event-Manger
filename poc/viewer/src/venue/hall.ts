@@ -21,16 +21,30 @@ export interface Opening {
   color?: string;
 }
 
+/** What a loose piece of furniture or a feature of the room is, so that it can be drawn as that thing. */
+export const ITEM_KINDS = ['table', 'chair', 'sofa', 'armchair', 'bed', 'fireplace', 'bookcase', 'piano', 'clock', 'painting', 'mirror',
+  'chandelier', 'lamp', 'rug', 'curtain', 'plant', 'tv', 'desk', 'bench', 'stage', 'mandap', 'arch', 'box'] as const;
+export type ItemKind = (typeof ITEM_KINDS)[number];
+
 /** Something built into the space that guests and decor must keep off. Plan coordinates, like the stage. */
 export interface Fixture {
-  type: 'stairs' | 'cabinet';
+  /** `item` is any other furniture or feature seen in the real space: `kind` says what it is */
+  type: 'stairs' | 'cabinet' | 'item';
   x: number;
   y: number;
   width: number;
   depth: number;
   height: number;
-  /** the wall the stairs climb towards, or the wall a cabinet stands against */
+  /** the wall the stairs climb towards, or the wall a cabinet or item stands against (its back is to that wall) */
   wall: WallName;
+  kind?: ItemKind;
+  name?: string;
+  /** height of the underside above the floor: 0 for things that stand, more for pictures and chandeliers */
+  elev?: number;
+  color?: string;
+  /** for a block of chair rows: measured distance between rows and between chairs in a row, metres */
+  pitch?: number;
+  gap?: number;
 }
 
 export interface HallSpec {
@@ -46,6 +60,8 @@ export interface HallSpec {
   fixtures?: Fixture[];
   /** 'checker' draws small red and cream tiles */
   floor?: 'checker';
+  /** plain floor colour (used with a photo detail layer) */
+  floorColor?: string;
   pillarColor?: string;
 }
 
@@ -177,20 +193,28 @@ export function parseHall(input: unknown): Result {
 
   for (const [i, f] of (Array.isArray(d.fixtures) ? (d.fixtures as any[]) : []).entries()) {
     const before = problems.length;
-    const type = f?.type === 'cabinet' ? 'cabinet' : 'stairs';
-    const label = `${type === 'cabinet' ? 'Cabinet' : 'Stairs'} ${i + 1}`;
+    const type = f?.type === 'cabinet' ? 'cabinet' : f?.type === 'item' ? 'item' : 'stairs';
+    const kind = type === 'item' ? (ITEM_KINDS.find((k) => k === f?.kind) ?? 'box') : undefined;
+    const label = type === 'item' ? `${String(f?.name || kind)} ${i + 1}` : `${type === 'cabinet' ? 'Cabinet' : 'Stairs'} ${i + 1}`;
+    const small = type === 'item' ? 0.03 : 0.2;
     const s = {
       x: num(f?.x, `${label}: from left wall`, 0, size.width),
       y: num(f?.y, `${label}: from entrance wall`, 0, size.length),
-      width: num(f?.width, `${label}: width`, 0.2, size.width),
-      depth: num(f?.depth, `${label}: depth`, 0.2, size.length),
-      height: num(f?.height, `${label}: height`, 0.2, size.height),
+      width: num(f?.width, `${label}: width`, small, size.width),
+      depth: num(f?.depth, `${label}: depth`, small, size.length),
+      height: num(f?.height, `${label}: height`, small, size.height),
     };
     if (problems.length > before) continue;
     if (s.x + s.width > size.width + 1e-6 || s.y + s.depth > size.length + 1e-6) problems.push(`${label} does not fit inside the hall.`);
-    else (hall.fixtures ??= []).push({ type, ...s, wall: WALL_NAMES.find((n) => n === f?.wall) ?? 'right' });
+    else {
+      const extra = type === 'item'
+        ? { kind, ...(typeof f?.name === 'string' && { name: f.name.slice(0, 40) }), ...(Number.isFinite(Number(f?.elev)) && Number(f.elev) > 0 && { elev: Math.min(Number(f.elev), size.height) }), ...(isColour(f?.color) && { color: f.color }), ...(Number(f?.pitch) >= 0.3 && Number(f?.pitch) <= 3 && { pitch: Number(f.pitch) }), ...(Number(f?.gap) >= 0.25 && Number(f?.gap) <= 2 && { gap: Number(f.gap) }) }
+        : {};
+      (hall.fixtures ??= []).push({ type, ...s, wall: WALL_NAMES.find((n) => n === f?.wall) ?? 'right', ...extra });
+    }
   }
   if (d.floor === 'checker') hall.floor = 'checker';
+  if (isColour(d.floorColor)) hall.floorColor = d.floorColor;
   if (isColour(d.pillarColor)) hall.pillarColor = d.pillarColor;
 
   return problems.length ? { error: problems.slice(0, 4).join(' ') } : { hall };

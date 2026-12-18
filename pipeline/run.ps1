@@ -64,7 +64,7 @@ switch ($Command) {
   'splat' {
     if (-not $Rest -or $Rest.Count -lt 1) { throw 'Usage: .\run.ps1 splat <video-or-folder in data\in> [name]' }
     $vars = "export DATA_IN='$(ConvertTo-WslPath (Join-Path $data 'in'))' DATA_OUT='$(ConvertTo-WslPath (Join-Path $data 'out'))' WORK_ROOT=/root/work;"
-    foreach ($k in 'FPS', 'MAX_FRAMES', 'WIDTH', 'ITERS', 'MATCHER', 'FORCE', 'CAMERA_HEIGHT') {
+    foreach ($k in 'FPS', 'MAX_FRAMES', 'WIDTH', 'ITERS', 'MATCHER', 'MAPPER', 'FAST', 'PREVIEW', 'FORCE', 'CAMERA_HEIGHT','STOP_AFTER') {
       $v = [Environment]::GetEnvironmentVariable($k)
       if ($v) { $vars += " export $k='$v';" }
     }
