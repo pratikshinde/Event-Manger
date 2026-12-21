@@ -21,8 +21,11 @@ export function ScanLayer() {
 
   useEffect(() => {
     if (!file) return;
-    const spark = new SparkRenderer({ renderer: gl });
+    // Spark's defaults soften every splat (blurAmount 0.3) and draw its faint fringe out to sqrt(8) deviations. These
+    // give a crisper picture that is also cheaper to draw on a laptop's built-in graphics.
+    const spark = new SparkRenderer({ renderer: gl, blurAmount: 0, focalAdjustment: 2, maxStdDev: Math.sqrt(5) });
     scene.add(spark);
+    if (import.meta.env.DEV) Object.assign(window, { __spark: spark });
     return () => {
       scene.remove(spark);
       spark.dispose();

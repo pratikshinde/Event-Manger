@@ -20,7 +20,7 @@ export const usePresent = create<{ stops: Stop[]; i: number; playing: boolean; d
 export function startPreview() {
   const st = useEditor.getState();
   useUi.getState().set({ panel: null, list: false });
-  usePresent.setState({ stops: buildStops(st.items, st.hall), i: 0, playing: true, details: window.innerWidth > 900 });
+  usePresent.setState({ stops: buildStops(st.items, st.hall), i: 0, playing: true, details: window.innerWidth > 900 && (st.items.length > 0 || !st.hall?.model?.tour) });
   st.setViewMode('present');
 }
 
@@ -67,6 +67,12 @@ export function PresentRunner() {
       t.current = 0;
     } else if (playing) t.current += Math.min(dt, 0.1);
     const k = ease(Math.min(1, t.current / s.secs));
+    // a filmed path is shown with about the lens it was filmed with
+    const fov = s.path ? 60 : 55;
+    if (camera.fov !== fov) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
 
     if (s.fit) {
       // keep the footprint clear of the details card on the right and the controls at the bottom
@@ -86,6 +92,14 @@ export function PresentRunner() {
       const flat = Math.sin(s.fit.tilt) * dist;
       camera.position.set(s.fit.cx + Math.sin(swing) * flat, Math.cos(s.fit.tilt) * dist, s.fit.cz + Math.cos(swing) * flat + 0.01);
       camera.lookAt(s.fit.cx, 0, s.fit.cz);
+    } else if (s.path) {
+      camera.clearViewOffset();
+      const f = Math.min(1, t.current / s.secs) * (s.path.length - 1);
+      const n = Math.min(s.path.length - 2, Math.floor(f));
+      const [p0, l0] = s.path[n];
+      const [p1, l1] = s.path[n + 1];
+      camera.position.lerpVectors(a.set(...p0), b.set(...p1), f - n);
+      camera.lookAt(a.set(...l0).lerp(b.set(...l1), f - n));
     } else if (s.from && s.to && s.look) {
       camera.clearViewOffset();
       camera.position.lerpVectors(a.set(...s.from), b.set(...s.to), k);
@@ -104,6 +118,7 @@ export function PresentRunner() {
 export function PresentOverlay() {
   const { stops, i, playing } = usePresent();
   const items = useEditor((s) => s.items);
+  const hasTour = useEditor((s) => !!s.hall?.model?.tour?.length);
   const details = usePresent((p) => p.details);
   const [price, setPrice] = useState(true);
   const sum = useMemo(() => summarise(items), [items]);
@@ -132,7 +147,7 @@ export function PresentOverlay() {
         <span>{s.text}</span>
       </div>
       <div className="present-top">
-        <button onClick={saveVideo} disabled={items.length === 0} title="Record this preview as a video to send to a client">⬇ Save video</button>
+        <button onClick={saveVideo} disabled={items.length === 0 && !hasTour} title="Record this preview as a video to send to a client">⬇ Save video</button>
         <button onClick={() => usePresent.setState({ details: !details })}>{details ? 'Hide details' : 'Show details'}</button>
         <button className="exit" onClick={() => useEditor.getState().backToDesign()}>Exit preview</button>
       </div>

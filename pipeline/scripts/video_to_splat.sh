@@ -22,11 +22,17 @@
 #   FAST=1               draft: the defaults with 7000 training steps. About 11 min on 300 frames, but a visibly worse picture.
 #   FORCE=1          redo every step even if its result already exists
 #   SHARP=0          do not pick the sharpest frames (default: look at 3x as many and keep the sharpest of each stretch)
+#   CALIBRATE=1      learn the lens from short stretches of the video before placing every frame
 #   STOP_AFTER=camera  stop once the camera positions are known (the design needs only these)
+#   MATCHER=walk         neighbouring frames, plus the start against the end (for one continuous walk round a place)
+#   MATCHER=hybrid       next 20 frames plus every 4th with every 4th: nearly as reliable as exhaustive, much faster
+#   FEATURES=4096        picture features per frame (COLMAP default 8192)
+#   MAPPER_OPTS="..."    extra options for the chosen mapper
+#   TRAIN_OPTS="..."     extra options for ns-train splatfacto
 set -euo pipefail
 
 if [[ $# -lt 1 || "$1" == "-h" || "$1" == "--help" ]]; then
-  sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'
   exit 0
 fi
 
@@ -121,10 +127,24 @@ merge_models() {
 if need || [[ -z "$(best_model)" ]]; then
   step "2/4 camera positions (COLMAP, GPU, $MATCHER matching, $MAPPER mapper)"
   rm -rf "$SPARSE" "$W/database.db"; mkdir -p "$SPARSE"
+  camera=(--ImageReader.camera_model OPENCV)
+  if [[ "${CALIBRATE:-0}" = "1" ]]; then
+    lens="$(python "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/calibrate_lens.py" "$IMG" "$W/calibrate")" || lens=""
+    if [[ -n "$lens" ]]; then camera=(--ImageReader.camera_model RADIAL --ImageReader.camera_params "$lens"); fi
+  fi
   colmap feature_extractor --database_path "$W/database.db" --image_path "$IMG" \
-    --ImageReader.single_camera 1 --ImageReader.camera_model OPENCV \
-    --FeatureExtraction.use_gpu 1
-  if [[ "$MATCHER" = "sequential" ]]; then
+    --ImageReader.single_camera 1 "${camera[@]}" \
+    --FeatureExtraction.use_gpu 1 ${FEATURES:+--SiftExtraction.max_num_features "$FEATURES"}
+  if [[ "$MATCHER" = "walk" ]]; then
+    # Each frame with frames filmed around it, plus the first frames against the last (the walk ends where it began).
+    # Matching across a whole hall is left out on purpose: its aisles look alike and were folded onto each other.
+    colmap sequential_matcher --database_path "$W/database.db" --FeatureMatching.use_gpu 1 --SequentialMatching.overlap 20
+    python "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/match_pairs.py" "$IMG" "$W/pairs.txt" ends 25
+    colmap matches_importer --database_path "$W/database.db" --match_list_path "$W/pairs.txt" --match_type pairs --FeatureMatching.use_gpu 1
+  elif [[ "$MATCHER" = "hybrid" ]]; then
+    python "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/match_pairs.py" "$IMG" "$W/pairs.txt" 20 4
+    colmap matches_importer --database_path "$W/database.db" --match_list_path "$W/pairs.txt" --match_type pairs --FeatureMatching.use_gpu 1
+  elif [[ "$MATCHER" = "sequential" ]]; then
     colmap sequential_matcher --database_path "$W/database.db" --FeatureMatching.use_gpu 1 --SequentialMatching.overlap 30
   else
     colmap exhaustive_matcher --database_path "$W/database.db" --FeatureMatching.use_gpu 1
@@ -132,7 +152,7 @@ if need || [[ -z "$(best_model)" ]]; then
   if [[ "$MAPPER" = "global" ]]; then
     # global_mapper changes the database it reads, so give it a copy
     cp "$W/database.db" "$W/database.global.db"
-    colmap global_mapper --database_path "$W/database.global.db" --image_path "$IMG" --output_path "$SPARSE" || true
+    colmap global_mapper --database_path "$W/database.global.db" --image_path "$IMG" --output_path "$SPARSE" ${MAPPER_OPTS:-} || true
     placed=0; if [[ -n "$(best_model)" ]]; then placed=$(count_images "$(best_model)"); fi
     if (( ${placed:-0} * 10 < $(ls "$IMG" | wc -l) * 6 )); then
       echo "The fast method placed only ${placed:-0} frames, so trying the slower one."
@@ -140,12 +160,15 @@ if need || [[ -z "$(best_model)" ]]; then
       colmap mapper --database_path "$W/database.db" --image_path "$IMG" --output_path "$SPARSE"
     fi
   else
-    colmap mapper --database_path "$W/database.db" --image_path "$IMG" --output_path "$SPARSE"
+    colmap mapper --database_path "$W/database.db" --image_path "$IMG" --output_path "$SPARSE" ${MAPPER_OPTS:-}
   fi
   merge_models
 fi
 MODEL="$(best_model)"
 [[ -n "$MODEL" ]] || { echo "COLMAP could not build a camera model. The footage probably has too little overlap or too much blur."; exit 1; }
+# one frame flung far from the walk would squash the whole scene in training, so such frames are removed
+cleaned="$(python "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/drop_lost_frames.py" "$MODEL" "$W/clean_model")" || cleaned=""
+[[ -z "$cleaned" ]] || MODEL="$cleaned"
 # (COLMAP's log lines start with a date stamp, so take the number after "Registered images:", not the first number.)
 registered=$(count_images "$MODEL")
 total=$(ls "$IMG" | wc -l)
@@ -165,8 +188,8 @@ CFG="$(find "$W/outputs/$NAME" -name config.yml 2>/dev/null | sort | tail -1 || 
 if need || [[ -z "$CFG" || ! -d "$(dirname "$CFG")/nerfstudio_models" ]]; then
   step "3/4 training ($ITERS steps)"
   ns-train splatfacto --data "$W" --output-dir "$W/outputs" --experiment-name "$NAME" \
-    --max-num-iterations "$ITERS" --vis viewer --viewer.quit-on-train-completion True \
-    colmap --colmap-path "$REL" --images-path images
+    --max-num-iterations "$ITERS" --vis viewer --viewer.quit-on-train-completion True ${TRAIN_OPTS:-} \
+    colmap --colmap-path "$REL" --images-path images --downscale-factor 1
   CFG="$(find "$W/outputs/$NAME" -name config.yml | sort | tail -1)"
 fi
 

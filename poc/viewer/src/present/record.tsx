@@ -1,15 +1,21 @@
 import { useEffect, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { create } from 'zustand';
 import { useEditor } from '../scene/store';
 import { startPreview, usePresent } from './Present';
 import { summarise } from './stops';
+import { frameRenderer } from '../editor/shared';
+import { mp4 } from './mp4';
 
 // "Save video": plays the Preview once at a fixed 1920 x 1080 and records it, with a title card, captions and a
 // closing summary, so it can be sent to a client. The captions on screen are HTML, so they are drawn again here.
+// The video is rendered one frame at a time, each exactly 1/30 s on from the last, so it plays smoothly even where
+// the computer cannot draw the place that fast: a slow computer only takes longer to make it.
 
 const W = 1920;
 const H = 1080;
+const FPS = 30;
+const CODEC = 'avc1.640028';
 const WARMUP = 1.5; // shaders compile and the canvas settles; not recorded
 const INTRO = 3;
 const OUTRO = 5;
@@ -25,6 +31,8 @@ export const useRecorder = create<{ recording: boolean; progress: number; error:
 /** Draws one frame of the video from the freshly rendered 3D canvas. */
 let onFrame: ((source: HTMLCanvasElement, dt: number) => void) | null = null;
 let abort: (() => void) | null = null;
+/** true while the video encoder has a queue: the next frame waits */
+let behind: () => boolean = () => false;
 
 export const cancelRecording = () => abort?.();
 
@@ -42,9 +50,8 @@ function card(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
 
 export function recordPreview(): Promise<Video | null> {
   if (useRecorder.getState().recording) return Promise.resolve(null);
-  const mime = ['video/mp4;codecs=avc1.640028', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((m) => window.MediaRecorder?.isTypeSupported(m));
-  if (!mime) {
-    useRecorder.setState({ error: 'This browser cannot record video. Use Chrome or Edge.' });
+  if (!window.VideoEncoder) {
+    useRecorder.setState({ error: 'This browser cannot make videos. Use Chrome or Edge.' });
     return Promise.resolve(null);
   }
 
@@ -66,10 +73,34 @@ export function recordPreview(): Promise<Video | null> {
     const stops = usePresent.getState().stops;
     const length = INTRO + OUTRO + stops.reduce((s, x) => s + x.secs, 0);
 
-    const stream = screen.captureStream(30);
-    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 10_000_000 });
-    const chunks: Blob[] = [];
-    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    const frames: Uint8Array<ArrayBuffer>[] = [];
+    const keys: number[] = [];
+    let avcC: Uint8Array | null = null;
+    const encoder = new VideoEncoder({
+      output: (chunk, meta) => {
+        const d = meta?.decoderConfig?.description;
+        if (d) avcC = new Uint8Array(ArrayBuffer.isView(d) ? d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) : d.slice(0));
+        const data = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(data);
+        frames.push(data);
+        if (chunk.type === 'key') keys.push(frames.length);
+      },
+      error: (e) => {
+        useRecorder.setState({ error: `Could not make the video: ${e.message}` });
+        console.error('video encoder', e.message);
+        finish(false);
+      },
+    });
+    // the software encoder: the graphics chip's own one gave up part-way through long videos ("Encoding error")
+    encoder.configure({ codec: CODEC, width: W, height: H, framerate: FPS, bitrate: 12_000_000, avc: { format: 'avc' }, hardwareAcceleration: 'prefer-software' });
+    behind = () => encoder.state === 'configured' && encoder.encodeQueueSize > 4;
+    let encoded = 0;
+    const addFrame = () => {
+      const frame = new VideoFrame(screen, { timestamp: Math.round((encoded * 1e6) / FPS), duration: Math.round(1e6 / FPS) });
+      encoder.encode(frame, { keyFrame: encoded % (FPS * 2) === 0 });
+      frame.close();
+      encoded++;
+    };
 
     let phase: 'warmup' | 'intro' | 'tour' | 'outro' | 'done' = 'warmup';
     let inPhase = 0;
@@ -83,29 +114,23 @@ export function recordPreview(): Promise<Video | null> {
       onFrame = null;
       abort = null;
       unwatch();
-      document.removeEventListener('visibilitychange', onHidden);
       const close = () => {
         useRecorder.setState({ recording: false, screen: null });
         if (useEditor.getState().viewMode === 'present') useEditor.getState().backToDesign();
-        const ext = mime.startsWith('video/mp4') ? 'mp4' : 'webm';
         const safe = title.replace(/[^\w -]+/g, '').trim().replace(/\s+/g, '-') || 'event';
-        resolve(keep && chunks.length ? { blob: new Blob(chunks, { type: mime.split(';')[0] }), name: `${safe}-preview.${ext}` } : null);
+        resolve(keep && frames.length && avcC ? { blob: mp4(frames, keys, avcC, W, H, FPS), name: `${safe}-preview.mp4` } : null);
       };
-      if (rec.state === 'inactive') close();
-      else {
-        rec.onstop = close;
-        rec.stop();
-      }
+      const done = () => {
+        if (encoder.state !== 'closed') encoder.close();
+        close();
+      };
+      if (keep && encoder.state === 'configured') encoder.flush().then(done, done);
+      else done();
     };
-    // leaving the preview cancels; a hidden window draws nothing, so the recording waits
+    // leaving the preview cancels (a hidden window draws nothing, so the recording waits there by itself)
     const unwatch = useEditor.subscribe((s) => {
       if (s.viewMode !== 'present') finish(false);
     });
-    const onHidden = () => {
-      if (document.hidden && rec.state === 'recording') rec.pause();
-      else if (!document.hidden && rec.state === 'paused') rec.resume();
-    };
-    document.addEventListener('visibilitychange', onHidden);
     abort = () => finish(false);
 
     onFrame = (source, dt) => {
@@ -113,8 +138,10 @@ export function recordPreview(): Promise<Video | null> {
       if (phase !== 'warmup') total += dt;
       const p = usePresent.getState();
       if (p.i !== stop) {
+        // parts of one filmed path run straight on: no fade between them
+        const joined = !!stops[p.i]?.path && !!stops[stop]?.path;
         stop = p.i;
-        sinceStop = 0;
+        sinceStop = joined ? 10 : 0;
       }
       sinceStop += dt;
 
@@ -122,7 +149,6 @@ export function recordPreview(): Promise<Video | null> {
         phase = 'intro';
         inPhase = 0;
         sinceStop = 0;
-        rec.start(1000);
       } else if (phase === 'intro' && inPhase >= INTRO) {
         phase = 'tour';
         inPhase = 0;
@@ -147,7 +173,7 @@ export function recordPreview(): Promise<Video | null> {
         g.font = `700 96px ${FONT}`;
         g.fillText(title, W / 2, H / 2 - 120, W - 200);
         g.font = `400 40px ${FONT}`;
-        g.fillText('Event preview', W / 2, H / 2 + 10);
+        g.fillText(items.length ? 'Event preview' : 'Walk-through', W / 2, H / 2 + 10);
         g.fillStyle = '#c9cfdb';
         g.fillText(facts, W / 2, H / 2 + 76);
       } else if (phase === 'tour' && s) {
@@ -194,6 +220,7 @@ export function recordPreview(): Promise<Video | null> {
       }
       const progress = Math.min(99, Math.round((total / length) * 100));
       if (progress !== useRecorder.getState().progress) useRecorder.setState({ progress });
+      addFrame();
     };
 
     useRecorder.setState({ recording: true, progress: 0, error: '', screen });
@@ -214,10 +241,39 @@ export async function saveVideo() {
 
 /** Inside the 3D canvas while recording: renders each frame itself so that it can be copied. */
 export function RecordFrames() {
+  const advance = useThree((s) => s.advance);
+  const clock = useThree((s) => s.clock);
+
+  // while recording the canvas does not draw on its own (frameloop "never", see Viewport): each step here moves the scene on by exactly one frame of the video
+  useEffect(() => {
+    let live = true;
+    let time = clock.elapsedTime;
+    const step = () => {
+      if (!live) return;
+      // wait while the encoder is behind; otherwise one video frame per screen frame, which also lets the scan re-sort
+      if (onFrame && !behind()) {
+        // hold the clock still between steps, or real time would be added to the step
+        clock.autoStart = false;
+        clock.stop();
+        clock.elapsedTime = time;
+        advance((time += 1 / FPS));
+      }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+    return () => {
+      live = false;
+      clock.autoStart = true;
+      clock.start();
+    };
+  }, [advance, clock]);
+
   useFrame(({ gl, scene, camera }, dt) => {
-    gl.render(scene, camera);
+    // with the effect passes on, the frame must come from them, or the video would not look like the screen
+    if (frameRenderer.fn) frameRenderer.fn();
+    else gl.render(scene, camera);
     onFrame?.(gl.domElement, Math.min(dt, 0.1));
-  }, 1);
+  }, 2);
   return null;
 }
 
@@ -232,7 +288,7 @@ export function RecordOverlay() {
     <div className="recording-cover">
       <strong>Recording the video… {progress}%</strong>
       <div ref={holder} />
-      <span>It takes about a minute. Keep this window open and in front.</span>
+      <span>It takes a few minutes and plays smoothly afterwards. Keep this window open and in front.</span>
       <button onClick={cancelRecording}>Cancel</button>
     </div>
   );

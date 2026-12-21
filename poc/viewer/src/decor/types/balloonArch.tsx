@@ -1,6 +1,6 @@
 import { registerDecor } from '../registry';
 import type { SceneItem } from '../../scene/schema';
-import { Balloons, balloonCount, type BalloonShape } from '../balloons';
+import { FINISHES, Balloons, balloonCount, type BalloonShape } from '../balloons';
 import { num, str } from '../util';
 
 // Line type: the manager drags a line on the floor; the arch spans it.
@@ -21,6 +21,7 @@ function ArchView({ item }: { item: SceneItem }) {
       spread={num(item, 'spread')}
       colors={[str(item, 'color1'), str(item, 'color2'), str(item, 'color3')]}
       seed={item.id}
+      finish={str(item, 'finish')}
     />
   );
 }
@@ -38,6 +39,7 @@ registerDecor({
     { key: 'size', label: 'Balloon radius', kind: 'number', min: 0.1, max: 0.4, step: 0.01, default: 0.2, unit: ' m' },
     { key: 'density', label: 'Density per metre', kind: 'number', min: 6, max: 30, step: 1, default: 14 },
     { key: 'spread', label: 'Cluster spread', kind: 'number', min: 0.05, max: 0.6, step: 0.01, default: 0.25, unit: ' m' },
+    { key: 'finish', label: 'Finish', kind: 'select', options: FINISHES, default: 'Glossy' },
     { key: 'color1', label: 'Colour 1', kind: 'color', default: '#e63946' },
     { key: 'color2', label: 'Colour 2', kind: 'color', default: '#f1faee' },
     { key: 'color3', label: 'Colour 3', kind: 'color', default: '#ffb703' },

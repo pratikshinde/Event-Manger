@@ -1,5 +1,16 @@
-import { entrancePose, sidePose, useEditor } from '../scene/store';
+import { entrancePose, outsidePose, sidePose, useEditor } from '../scene/store';
 import { Pop } from './Pop';
+import { useUi } from '../ui';
+
+/** one click between working daylight and how the event will look at night */
+function LightButton() {
+  const evening = useUi((s) => s.light === 'evening');
+  return (
+    <button className={`big${evening ? ' on' : ''}`} onClick={() => useUi.getState().setLight(evening ? 'day' : 'evening')} title={evening ? 'Back to daylight' : 'See it lit for an evening event'}>
+      {evening ? '☀ Day' : '☾ Evening'}
+    </button>
+  );
+}
 
 // The strip over the 3D view. One main action, "See from a spot": click anywhere (a chair, the floor, outside the
 // gate) and you are standing there looking around. "Walk in" starts at the entrance. Everything else (the side
@@ -25,8 +36,10 @@ export function ViewBar() {
   const mode = useEditor((s) => s.viewMode);
   const planFocus = useEditor((s) => s.planFocus);
   const clearWalls = useEditor((s) => s.clearWalls);
+  const softShadows = useUi((s) => s.softShadows);
   const spotPick = useEditor((s) => s.spotPick);
   const entrance = useEditor((s) => s.entrance);
+  const hall = useEditor((s) => s.hall);
   const st = useEditor.getState;
 
   if (mode === 'walk' || mode === 'seat' || mode === 'tour') {
@@ -41,6 +54,7 @@ export function ViewBar() {
           <>
             <strong>{mode === 'walk' ? 'Walking' : 'Sitting'}</strong>
             {mode === 'seat' && <button onClick={() => st().standUp()}>Stand up</button>}
+            <LightButton />
             <button className="big" onClick={() => st().backToDesign()}>Back to design</button>
           </>
         )}
@@ -60,6 +74,7 @@ export function ViewBar() {
         <EnterIcon />
         Walk in
       </button>
+      <LightButton />
       <Pop label="Views" up right>
         {(close) => (
           <>
@@ -73,6 +88,7 @@ export function ViewBar() {
                 From above
               </button>
               <button onClick={() => (st().flyTo(entrancePose(entrance), { clearWalls: false, dur: 1.2 }), close())}>Entrance</button>
+              {hall?.model && <button onClick={() => (st().flyTo(outsidePose(hall), { clearWalls: false, dur: 1.2 }), close())}>Outside</button>}
             </div>
             {mode === 'plan' && (
               <div className="pop-grid two">
@@ -83,6 +99,10 @@ export function ViewBar() {
             <label className="inline check">
               <input type="checkbox" checked={clearWalls} onChange={(e) => st().setClearWalls(e.target.checked)} />
               See through walls
+            </label>
+            <label className="inline check">
+              <input type="checkbox" checked={softShadows} onChange={(e) => useUi.getState().setSoftShadows(e.target.checked)} />
+              Soft shadows
             </label>
           </>
         )}

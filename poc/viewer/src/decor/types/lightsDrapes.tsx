@@ -60,7 +60,7 @@ registerDecor({
         ))}
         <Lines pts={wire} color="#1c1c1c" />
         <Mass pts={bulbs} colors={[c]} glow={c} low cast={false} />
-        <Mass pts={bulbs.map((b) => ({ ...b, r: 0.1 }))} colors={[c]} unlit additive opacity={0.14} />
+        <Mass pts={bulbs.map((b) => ({ ...b, r: 0.06 }))} colors={[c]} unlit additive opacity={0.1} />
       </group>
     );
   },

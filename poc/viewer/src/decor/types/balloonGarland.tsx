@@ -1,6 +1,6 @@
 import { registerDecor } from '../registry';
 import type { SceneItem } from '../../scene/schema';
-import { Balloons, balloonCount, type BalloonShape } from '../balloons';
+import { FINISHES, Balloons, balloonCount, type BalloonShape } from '../balloons';
 import { num, str } from '../util';
 
 // Line type: a balloon garland hung between two posts along the dragged line.
@@ -30,6 +30,7 @@ function GarlandView({ item }: { item: SceneItem }) {
         spread={num(item, 'spread')}
         colors={[str(item, 'color1'), str(item, 'color2'), str(item, 'color3')]}
         seed={item.id}
+        finish={str(item, 'finish')}
       />
     </group>
   );
@@ -49,6 +50,7 @@ registerDecor({
     { key: 'size', label: 'Balloon radius', kind: 'number', min: 0.08, max: 0.3, step: 0.01, default: 0.14, unit: ' m' },
     { key: 'density', label: 'Density per metre', kind: 'number', min: 6, max: 30, step: 1, default: 16 },
     { key: 'spread', label: 'Cluster spread', kind: 'number', min: 0.05, max: 0.5, step: 0.01, default: 0.18, unit: ' m' },
+    { key: 'finish', label: 'Finish', kind: 'select', options: FINISHES, default: 'Glossy' },
     { key: 'color1', label: 'Colour 1', kind: 'color', default: '#118ab2' },
     { key: 'color2', label: 'Colour 2', kind: 'color', default: '#ffffff' },
     { key: 'color3', label: 'Colour 3', kind: 'color', default: '#06d6a0' },

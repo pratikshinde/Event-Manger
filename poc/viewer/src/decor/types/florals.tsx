@@ -103,9 +103,9 @@ function wallBlooms(item: SceneItem): Bloom[] {
     for (let i = 0; i < cols; i++) {
       const x = -L / 2 + ((i + 0.5 + (j % 2) * 0.4) * L) / (cols + 0.4) + (rand() - 0.5) * sp * 0.3;
       const y = ((j + 0.5) * H) / rows + (rand() - 0.5) * sp * 0.3;
-      const n: [number, number, number] = [(rand() - 0.5) * 0.7, (rand() - 0.5) * 0.7, 1];
+      const n: [number, number, number] = [(rand() - 0.5) * 0.45, (rand() - 0.5) * 0.45, 1];
       const green = rand() < 0.16;
-      out.push({ x, y, z: 0.03 + rand() * 0.06, r: sp * (green ? 0.7 : 0.64 + rand() * 0.2), kind: green ? 'leaf' : mixedKind(rand()), ci: green ? 2 : rand() < 0.55 ? 0 : 1, n });
+      out.push({ x, y, z: 0.035 + ((i + j) % 2) * 0.05 + rand() * 0.015, r: sp * (green ? 0.7 : 0.58 + rand() * 0.1), kind: green ? 'leaf' : mixedKind(rand()), ci: green ? 2 : rand() < 0.55 ? 0 : 1, n });
       // foliage behind, so no backing board shows through
       out.push({ x: x + sp * 0.45, y: y + sp * 0.4, z: 0.015, r: sp * (0.55 + rand() * 0.2), kind: 'leaf', ci: 2, n: [0, 0, 1] });
       if (rand() < 0.14) out.push({ x: x - sp * 0.4, y: y + sp * 0.35, z: 0.07, r: sp * 0.42, kind: 'filler', ci: 3, n: [0, 0, 1] });
@@ -124,7 +124,7 @@ registerDecor({
   params: [pNum('height', 'Height', 1.2, 4, 0.1, 2.5, ' m'), pNum('spacing', 'Bloom size / spacing', 0.12, 0.3, 0.01, 0.18, ' m'), ...FLOWER_PARAMS],
   render: (item) => (
     <group>
-      <Box p={[0, num(item, 'height') / 2, -0.03]} s={[Math.max(1, item.span[0]) + 0.02, num(item, 'height'), 0.05]} c="#1f3d22" r={0.95} />
+      <Box p={[0, num(item, 'height') / 2, -0.03]} s={[Math.max(1, item.span[0]) + 0.02, num(item, 'height'), 0.05]} c="#35602f" r={0.95} />
       <Blooms blooms={wallBlooms(item)} colors={[...flowerColors(item), '#f6f4ea']} />
     </group>
   ),

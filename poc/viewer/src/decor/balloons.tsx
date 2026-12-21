@@ -35,26 +35,75 @@ export function pathLength(s: BalloonShape): number {
 export const balloonCount = (s: BalloonShape, density: number) =>
   Math.max(1, Math.round(pathLength(s) * density));
 
-let shared: { geo: THREE.BufferGeometry; mat: THREE.MeshPhysicalMaterial } | null = null;
-/** A latex balloon: slightly pear-shaped, with its knot underneath, and glossy. Radius 1. */
-function latex() {
-  if (shared) return shared;
-  const profile = [
-    [0, -1.14], [0.075, -1.135], [0.05, -1.09], [0.04, -1.04], // knot
-    [0.22, -0.97], [0.46, -0.86], [0.68, -0.68], [0.86, -0.45], [0.97, -0.17], [1, 0.12],
-    [0.95, 0.42], [0.82, 0.66], [0.6, 0.85], [0.33, 0.96], [0, 1],
-  ].map(([x, y]) => new THREE.Vector2(x, y));
-  const geo = new THREE.LatheGeometry(profile, 16);
-  const mat = new THREE.MeshPhysicalMaterial({ roughness: 0.32, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.12, envMapIntensity: 1.25 });
-  shared = { geo, mat };
-  return shared;
+export const FINISHES = ['Glossy', 'Matte', 'Pearl', 'Chrome', 'Clear'];
+
+const FINISH: Record<string, THREE.MeshPhysicalMaterialParameters> = {
+  Glossy: { roughness: 0.28, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.1, envMapIntensity: 1.25 },
+  Matte: { roughness: 0.72, metalness: 0, clearcoat: 0, sheen: 0.35, sheenRoughness: 0.6, envMapIntensity: 0.8 },
+  Pearl: { roughness: 0.24, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.18, iridescence: 0.6, iridescenceIOR: 1.35, envMapIntensity: 1.3 },
+  Chrome: { roughness: 0.14, metalness: 1, clearcoat: 0.4, envMapIntensity: 2.4 },
+  Clear: { roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, transparent: true, opacity: 0.42, depthWrite: false, envMapIntensity: 2.2 },
+};
+
+let shape: THREE.BufferGeometry | null = null;
+const mats = new Map<string, THREE.MeshPhysicalMaterial>();
+/** A latex balloon: slightly pear-shaped, with its knot underneath. Radius 1. */
+function latex(finish = 'Glossy') {
+  if (!shape) {
+    const profile = [
+      [0, -1.2], [0.1, -1.19], [0.055, -1.11], [0.04, -1.05], // tied neck and knot
+      [0.2, -0.98], [0.45, -0.87], [0.68, -0.69], [0.86, -0.45], [0.97, -0.17], [1, 0.12],
+      [0.95, 0.42], [0.82, 0.66], [0.6, 0.85], [0.33, 0.96], [0, 1],
+    ].map(([x, y]) => new THREE.Vector2(x, y));
+    shape = new THREE.LatheGeometry(profile, 24);
+  }
+  let mat = mats.get(finish);
+  if (!mat) {
+    mat = new THREE.MeshPhysicalMaterial(FINISH[finish] ?? FINISH.Glossy);
+    // stretched latex lets a little light through, so the shaded side is never dead
+    if (finish !== 'Chrome')
+      mat.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <emissivemap_fragment>',
+          '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (0.03 + 0.07 * pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 2.0));',
+        );
+      };
+    mats.set(finish, mat);
+  }
+  return { geo: shape, mat };
+}
+
+/** Real balloons press against each other; they do not pass through one another. Push overlapping ones apart. */
+function settle(pos: THREE.Vector3[], radius: number[]) {
+  const home = pos.map((p) => p.clone());
+  const d = new THREE.Vector3();
+  for (let pass = 0; pass < 14; pass++) {
+    for (let i = 0; i < pos.length; i++)
+      for (let j = i + 1; j < pos.length; j++) {
+        const min = (radius[i] + radius[j]) * 0.9; // a little squash where they touch
+        d.subVectors(pos[j], pos[i]);
+        const len2 = d.lengthSq();
+        if (len2 >= min * min || len2 === 0) continue;
+        const len = Math.sqrt(len2);
+        d.multiplyScalar(((min - len) / len) * 0.5);
+        // the smaller one gives way more
+        const wi = radius[j] / (radius[i] + radius[j]);
+        pos[i].addScaledVector(d, -2 * wi * 0.8);
+        pos[j].addScaledVector(d, 2 * (1 - wi) * 0.8);
+      }
+    // stay on the frame and above the floor
+    for (let i = 0; i < pos.length; i++) {
+      pos[i].lerp(home[i], 0.04);
+      pos[i].y = Math.max(radius[i], pos[i].y);
+    }
+  }
 }
 
 /** Balloons at given places (columns, walls, hearts, gates). */
-export function BalloonMass({ pts, colors }: { pts: Pt[]; colors: string[] }) {
+export function BalloonMass({ pts, colors, finish }: { pts: Pt[]; colors: string[]; finish?: string }) {
   const ref = useRef<THREE.InstancedMesh>(null!);
   const colorKey = colors.join(',');
-  const { geo, mat } = latex();
+  const { geo, mat } = latex(finish);
   useLayoutEffect(() => {
     const m = ref.current;
     const rand = rng(colorKey + pts.length);
@@ -84,9 +133,10 @@ interface Props extends BalloonShape {
   spread: number;
   colors: string[];
   seed: string;
+  finish?: string;
 }
 
-export function Balloons({ shape, length, height, sag, density, size, spread, colors, seed }: Props) {
+export function Balloons({ shape, length, height, sag, density, size, spread, colors, seed, finish }: Props) {
   const ref = useRef<THREE.InstancedMesh>(null!);
   const colorKey = colors.join(',');
 
@@ -95,7 +145,9 @@ export function Balloons({ shape, length, height, sag, density, size, spread, co
     const count = balloonCount(s, density);
     const rand = rng(seed);
     const palette = colorKey.split(',').map((c) => new THREE.Color(c));
-    const matrices: THREE.Matrix4[] = [];
+    const at: THREE.Vector3[] = [];
+    const radius: number[] = [];
+    const turns: THREE.Quaternion[] = [];
     const cols: THREE.Color[] = [];
     const q = new THREE.Quaternion();
     const e = new THREE.Euler();
@@ -110,7 +162,9 @@ export function Balloons({ shape, length, height, sag, density, size, spread, co
       const pz = (rand() - 0.5) * 2 * spread;
       // tied in clusters, so they point every way
       q.setFromEuler(e.set((rand() - 0.5) * 2.4, rand() * Math.PI * 2, (rand() - 0.5) * 2.4));
-      matrices.push(new THREE.Matrix4().compose(new THREE.Vector3(px, py, pz), q, new THREE.Vector3(r * 1.03, r * 1.16, r * 1.03)));
+      at.push(new THREE.Vector3(px, py, pz));
+      radius.push(r);
+      turns.push(q.clone());
       cols.push(palette[Math.floor(rand() * palette.length)]);
     }
     // small accent balloons tucked into the gaps, as a decorator would; they are not priced
@@ -125,9 +179,13 @@ export function Balloons({ shape, length, height, sag, density, size, spread, co
       const px = x + Math.cos(a) * d * (shape === 'arch' ? Math.abs(Math.cos(Math.PI * t)) : 0.3);
       const py = Math.max(r, y + Math.cos(a) * d * (shape === 'arch' ? Math.sin(Math.PI * t) : 1));
       q.setFromEuler(e.set((rand() - 0.5) * 2.4, rand() * Math.PI * 2, (rand() - 0.5) * 2.4));
-      matrices.push(new THREE.Matrix4().compose(new THREE.Vector3(px, py, Math.sin(a) * d), q, new THREE.Vector3(r, r * 1.12, r)));
+      at.push(new THREE.Vector3(px, py, Math.sin(a) * d));
+      radius.push(r);
+      turns.push(q.clone());
       cols.push(palette[Math.floor(rand() * palette.length)]);
     }
+    settle(at, radius);
+    const matrices = at.map((p, i) => new THREE.Matrix4().compose(p, turns[i], new THREE.Vector3(radius[i] * 1.03, radius[i] * 1.14, radius[i] * 1.03)));
     return { total: count + fillers, matrices, cols };
   }, [shape, length, height, sag, density, size, spread, colorKey, seed]);
 
@@ -144,6 +202,6 @@ export function Balloons({ shape, length, height, sag, density, size, spread, co
   }, [data]);
 
   return (
-    <instancedMesh key={data.total} ref={ref} args={[latex().geo, latex().mat, data.total]} castShadow />
+    <instancedMesh key={data.total} ref={ref} args={[latex(finish).geo, latex(finish).mat, data.total]} castShadow />
   );
 }

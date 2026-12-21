@@ -6,6 +6,8 @@ import { capital, hallBearing, wallDirection } from '../venue/compass';
 import { WALL_NAMES, WALL_T, onWall, planToWorld, stageRect, wallFrame, wallLength, type HallSpec, type WallName } from '../venue/hall';
 import { checkerTexture, floorTexture, grassTexture, pavingTexture } from './textures';
 import { Fixtures, OpeningFill } from './Fixtures';
+import { SpaceModel } from './SpaceModel';
+import { useUi } from '../ui';
 
 // The hall built from measurements: floor, walls with real door and window openings, pillars and the fixed stage.
 // In the Plan view it also carries the dimensions, so the manager designs on a to-scale drawing.
@@ -243,15 +245,22 @@ function PlanOverlay({ hall }: { hall: HallSpec }) {
 
 export function CustomHall({ hall, ghost, inside, plan, showPerson }: { hall: HallSpec; ghost: boolean; inside: boolean; plan: boolean; showPerson: boolean }) {
   const { width: w, length: l } = hall.size;
+  const evening = useUi((s) => s.light === 'evening');
   return (
     <group>
-      <Outside hall={hall} />
-      <Interior hall={hall} inside={inside} />
-      <Walls hall={hall} ghost={ghost} plan={plan} />
-      {!inside && <Grid position={[0, 0.006, 0]} args={[w, l]} cellSize={1} cellThickness={0.6} cellColor="#8b8f99" sectionSize={5} sectionThickness={1.1} sectionColor="#d7dbe2" fadeDistance={220} raycast={noRaycast} />}
+      {hall.model ? (
+        <SpaceModel model={hall.model} inside={inside} ghost={ghost} plan={plan} />
+      ) : (
+        <>
+          <Outside hall={hall} />
+          <Interior hall={hall} inside={inside} />
+          <Walls hall={hall} ghost={ghost} plan={plan} />
+        </>
+      )}
+      {!hall.model && !inside && !evening && <Grid position={[0, 0.006, 0]} args={[w, l]} cellSize={1} cellThickness={0.6} cellColor="#8b8f99" sectionSize={5} sectionThickness={1.1} sectionColor="#d7dbe2" fadeDistance={220} raycast={noRaycast} />}
       {plan && <PlanOverlay hall={hall} />}
       {showPerson && !plan && (
-        <group position={[-2, 0, l / 4]}>
+        <group position={[hall.model ? 0 : -2, 0, l / 4]}>
           <mesh position={[0, 0.8, 0]} castShadow raycast={noRaycast}>
             <capsuleGeometry args={[0.2, 1.1, 6, 12]} />
             <meshStandardMaterial color="#c7794c" roughness={0.8} />

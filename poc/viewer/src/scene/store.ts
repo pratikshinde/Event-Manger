@@ -151,6 +151,10 @@ function readSaved(): { items: SceneItem[]; views: SavedView[]; entrance: Entran
 export function homePose(): Pose {
   const f = venueFrame();
   const R = Math.max(f.w, f.d);
+  // a model of a real place has a ceiling height of walls around it: look down into it from higher up
+  // a very long hall is seen better from one side than from an end
+  if (venue.hall?.model && R > 40) return { pos: [f.cx + 0.78 * R, 0.58 * R, f.cz + 0.42 * R], target: [f.cx, 0, f.cz] };
+  if (venue.hall?.model) return { pos: [f.cx + 0.3 * R, 1.35 * R, f.cz + f.d / 2 + 0.75 * R], target: [f.cx, 0, f.cz] };
   return { pos: [f.cx + 0.7 * R, 0.5 * R, f.cz + f.d / 2 + 0.7 * R], target: [f.cx, 0, f.cz] };
 }
 
@@ -167,6 +171,13 @@ export function sidePose(side: 'front' | 'back' | 'left' | 'right'): Pose {
 }
 
 /** From outside the entrance, looking at the front of the building. */
+/** The whole building from outside, from above one corner. */
+export function outsidePose(h: HallSpec): Pose {
+  const { width: w, length: l, height } = h.size;
+  const R = Math.max(w, l);
+  return { pos: [w / 2 + 0.5 * R, Math.max(height * 1.8, 0.3 * R), l / 2 + 0.3 * R], target: [0, height / 3, 0] };
+}
+
 export function entrancePose(e: Entrance): Pose {
   const fx = -Math.sin(e.yaw);
   const fz = -Math.cos(e.yaw);
@@ -277,7 +288,7 @@ export const useEditor = create<EditorState>((set, get) => {
     hall: saved.hall,
     gizmo: 'translate',
     snap: 0.25,
-    showPerson: true,
+    showPerson: false,
     past: [],
     future: [],
     lastKey: null,

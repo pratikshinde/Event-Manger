@@ -1,0 +1,53 @@
+# Stage 1 in one command: a video of a place -> a 3D model of it. See ..\docs\stage1-video-to-3d.md.
+#
+#   .\make_3d.ps1 <video file> [-Name hall1] [-Start 4] [-Seconds 24] [-Minutes 18] [-CameraHeight 1.5]
+#
+#   -Start, -Seconds   use only this part of the video (default: all of it)
+#   -Minutes           time budget; training is shortened if finding the camera positions runs long
+#   -CameraHeight      how high the camera was held, in metres (use the flying height for a drone)
+#
+# Needs the WSL distro made by .\run.ps1 setup. Results go to data\out. Earlier results are never overwritten.
+param(
+  [Parameter(Mandatory = $true, Position = 0)][string]$Video,
+  [string]$Name,
+  [double]$Start = 0,
+  [double]$Seconds = 0,
+  [ValidateRange(12, 120)][int]$Minutes = 18,
+  [double]$CameraHeight = 1.5,
+  [switch]$Detail,
+  [switch]$LevelAisle
+)
+$ErrorActionPreference = 'Stop'
+$distro = 'venue3d'
+
+function ConvertTo-WslPath([string]$p) {
+  $full = (Resolve-Path -LiteralPath $p).ProviderPath
+  if ($full -notmatch '^[A-Za-z]:\\') { throw "Copy the file to a drive on this computer first: $full" }
+  '/mnt/' + $full.Substring(0, 1).ToLower() + '/' + ($full.Substring(3) -replace '\\', '/')
+}
+function ConvertTo-Quoted([string]$s) { "'" + ($s -replace "'", "'\''") + "'" }
+function ConvertTo-Number([double]$n) { $n.ToString([Globalization.CultureInfo]::InvariantCulture) }
+
+$names = (wsl.exe -l -q) -replace "`0", '' | ForEach-Object { $_.Trim() }
+if ($names -notcontains $distro) { throw "The '$distro' environment is not set up yet. Run: .\run.ps1 setup" }
+
+if (-not $Name) { $Name = [IO.Path]::GetFileNameWithoutExtension($Video) }
+$Name = $Name -replace '[^A-Za-z0-9_-]', '-'
+$out = Join-Path $PSScriptRoot 'data\out'
+New-Item -ItemType Directory -Force $out | Out-Null
+
+$script = ConvertTo-WslPath (Join-Path $PSScriptRoot 'scripts\make_3d.sh')
+$bash = @(
+  'source /opt/pipeline/env.sh'
+  if ($Detail -or $LevelAisle) { 'export DETAIL=1' }
+  if ($LevelAisle) { 'export LEVEL_AISLE=1' }
+  "export DATA_OUT=$(ConvertTo-Quoted (ConvertTo-WslPath $out)) BUDGET_MIN=$Minutes CAMERA_HEIGHT=$(ConvertTo-Number $CameraHeight)"
+  foreach ($k in 'MAX_FRAMES', 'MAX_STEPS', 'WIDTH') { $v = [Environment]::GetEnvironmentVariable($k); if ($v) { "export $k=$(ConvertTo-Quoted $v)" } }
+  "sed 's/\r`$//' $(ConvertTo-Quoted $script) > /tmp/make_3d.sh"
+  # the other scripts are found next to the original, not next to the copy
+  "sed -i 's#^SRC=.*#SRC=$((ConvertTo-WslPath (Join-Path $PSScriptRoot 'scripts')))#' /tmp/make_3d.sh"
+  "bash /tmp/make_3d.sh $(ConvertTo-Quoted (ConvertTo-WslPath $Video)) $(ConvertTo-Quoted $Name) $(ConvertTo-Number $Start) $(ConvertTo-Number $Seconds)"
+) -join '; '
+$b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($bash))
+wsl.exe -d $distro -u root --cd / -- bash -c "echo $b64 | base64 -d | bash"
+if ($LASTEXITCODE -ne 0) { throw "The run failed (exit $LASTEXITCODE). The messages above say why." }

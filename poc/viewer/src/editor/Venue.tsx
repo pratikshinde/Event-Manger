@@ -3,12 +3,14 @@ import { Grid, Sky } from '@react-three/drei';
 import * as THREE from 'three';
 import { isPreview, useEditor } from '../scene/store';
 import { useScan } from '../scan/scanStore';
+import { SpaceModel } from './SpaceModel';
 import { rng } from '../decor/util';
 import { Mass, type Pt } from '../decor/parts';
 import { DOOR, HALL } from './shared';
 import { floorTexture, grassTexture, pavingTexture, textTexture } from './textures';
 import { CustomHall, DetailHall } from './CustomHall';
 import { usePresent } from '../present/Present';
+import { useUi } from '../ui';
 
 const noRaycast = () => null;
 
@@ -109,31 +111,35 @@ function Building({ ghost, roof }: { ghost: boolean; roof: boolean }) {
       {wall('fl', [-(dw / 2 + (sideW + t / 2) / 2), h / 2, d / 2], [sideW + t / 2, h, t])}
       {wall('fr', [dw / 2 + (sideW + t / 2) / 2, h / 2, d / 2], [sideW + t / 2, h, t])}
       {wall('lintel', [0, DOOR.h + (h - DOOR.h) / 2, d / 2], [dw, h - DOOR.h, t])}
-      <Windows />
+      {!ghost && <Windows />}
 
       {/* open double doors, swung back against the inside of the front wall */}
-      {[-1, 1].map((s) => (
+      {!ghost && [-1, 1].map((s) => (
         <mesh key={s} position={[s * (dw / 2 + 0.03), DOOR.h / 2, d / 2 - 0.62]} castShadow raycast={noRaycast}>
           <boxGeometry args={[0.06, DOOR.h - 0.05, 1.2]} />
           <meshStandardMaterial color="#4a3320" roughness={0.55} />
         </mesh>
       ))}
 
-      {/* entrance portico: canopy, two columns and the name board */}
-      <mesh position={[0, 4.35, d / 2 + 1.7]} castShadow receiveShadow raycast={noRaycast}>
-        <boxGeometry args={[7, 0.3, 3.4]} />
-        <meshStandardMaterial color="#f1ece1" roughness={0.8} />
-      </mesh>
-      {[-2.6, 2.6].map((x) => (
-        <mesh key={x} position={[x, 2.1, d / 2 + 1.8]} castShadow receiveShadow raycast={noRaycast}>
-          <cylinderGeometry args={[0.25, 0.28, 4.2, 24]} />
-          <meshStandardMaterial color="#f1ece1" roughness={0.7} />
-        </mesh>
-      ))}
-      <mesh position={[0, 5.15, d / 2 + t / 2 + 0.01]} raycast={noRaycast}>
-        <planeGeometry args={[8, 1.25]} />
-        <meshStandardMaterial map={sign} roughness={0.6} />
-      </mesh>
+      {!ghost && (
+        <>
+          {/* entrance portico: canopy, two columns and the name board */}
+          <mesh position={[0, 4.35, d / 2 + 1.7]} castShadow receiveShadow raycast={noRaycast}>
+            <boxGeometry args={[7, 0.3, 3.4]} />
+            <meshStandardMaterial color="#f1ece1" roughness={0.8} />
+          </mesh>
+          {[-2.6, 2.6].map((x) => (
+            <mesh key={x} position={[x, 2.1, d / 2 + 1.8]} castShadow receiveShadow raycast={noRaycast}>
+              <cylinderGeometry args={[0.25, 0.28, 4.2, 24]} />
+              <meshStandardMaterial color="#f1ece1" roughness={0.7} />
+            </mesh>
+          ))}
+          <mesh position={[0, 5.15, d / 2 + t / 2 + 0.01]} raycast={noRaycast}>
+            <planeGeometry args={[8, 1.25]} />
+            <meshStandardMaterial map={sign} roughness={0.6} />
+          </mesh>
+        </>
+      )}
 
       {/* roof: only drawn when you are looking from eye level, so you can still see in while designing */}
       {roof && (
@@ -203,10 +209,13 @@ function Ground() {
 export function Venue() {
   const mode = useEditor((s) => s.viewMode);
   const clearWalls = useEditor((s) => s.clearWalls);
+  const evening = useUi((s) => s.light === 'evening');
   const showPerson = useEditor((s) => s.showPerson);
   const scanOn = useScan((s) => s.file !== null);
   const detail = useScan((s) => !!s.file && s.file.name.includes('.detail.'));
   const hall = useEditor((s) => s.hall);
+  // with "Hide the placeholder building" unticked, a modelled venue is drawn around the scan: it fills what was not filmed
+  const around = useScan((s) => !!s.file && !s.hideBuilding);
   const stop = usePresent((s) => (mode === 'present' ? s.stops[s.i] : undefined));
   const inside = stop ? !stop.open : isPreview(mode);
   const ghost = stop ? stop.open : !inside && clearWalls;
@@ -214,8 +223,9 @@ export function Venue() {
 
   return (
     <group>
-      <Sky sunPosition={[40, 80, 33]} turbidity={5} rayleigh={1.1} mieCoefficient={0.004} />
+      {!evening && <Sky sunPosition={[40, 80, 33]} turbidity={5} rayleigh={1.1} mieCoefficient={0.004} />}
       {scanOn && detail && hall && <DetailHall hall={hall} />}
+      {around && hall?.model && <SpaceModel model={hall.model} inside={inside} ghost={ghost} plan={mode === 'plan'} />}
       {scanOn ? (
         // With a scan, only a shadow catcher stays so that decor still throws shadows on the real floor.
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.002, 0]} receiveShadow raycast={noRaycast}>
@@ -229,7 +239,7 @@ export function Venue() {
         <>
           <Ground />
           <Building ghost={ghost} roof={inside} />
-          {!inside && (
+          {!inside && !evening && (
             <>
               <Grid position={[0, 0.006, 0]} args={[w, d]} cellSize={1} cellThickness={0.6} cellColor="#8b8f99" sectionSize={5} sectionThickness={1.1} sectionColor="#d7dbe2" fadeDistance={120} raycast={noRaycast} />
               <Grid position={[0, 0.006, 22]} args={[36, 24]} cellSize={1} cellThickness={0.5} cellColor="#6e6a63" sectionSize={5} sectionThickness={1} sectionColor="#a39f96" fadeDistance={120} raycast={noRaycast} />

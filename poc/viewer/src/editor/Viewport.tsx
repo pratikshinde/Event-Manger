@@ -15,6 +15,7 @@ import { PresentOverlay, PresentRunner } from '../present/Present';
 import { RecordFrames, RecordOverlay, useRecorder } from '../present/record';
 import { usePlanner } from '../planner/Planner';
 import { useUi } from '../ui';
+import { Effects, SceneLights } from './Lighting';
 import { planToWorld, stageRect } from '../venue/hall';
 // Spark (the splat renderer) is big, so it is only fetched once a scan is opened.
 const ScanLayer = lazy(() => import('../scan/ScanLayer').then((m) => ({ default: m.ScanLayer })));
@@ -173,11 +174,14 @@ function Stats() {
 /** Soft image-based lighting from a built-in room, so glossy balloons and metal pillars get real reflections. */
 function Environ() {
   const { gl, scene } = useThree();
+  const evening = useUi((s) => s.light === 'evening');
+  useEffect(() => {
+    scene.environmentIntensity = evening ? 0.17 : 0.42;
+  }, [scene, evening]);
   useEffect(() => {
     const pm = new THREE.PMREMGenerator(gl);
     const env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = env;
-    scene.environmentIntensity = 0.42;
     return () => {
       scene.environment = null;
       env.dispose();
@@ -205,6 +209,8 @@ function itemFromDrag(typeId: string, a: P2, b: P2): { pos: P2; span: [number, n
 }
 
 function Scene() {
+  const evening = useUi((u) => u.light === 'evening');
+  const softShadows = useUi((u) => u.softShadows);
   const items = useEditor((s) => s.items);
   const selectedId = useEditor((s) => s.selectedId);
   const armed = useEditor((s) => s.armedTypeId);
@@ -331,22 +337,10 @@ function Scene() {
   return (
     <>
       <Environ />
-      <hemisphereLight args={['#dfe9ff', '#6b6a5e', 0.35]} />
-      <directionalLight
-        position={[24, 48, 20]}
-        intensity={2.4}
-        color="#fff3dd"
-        castShadow
-        shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-36}
-        shadow-camera-right={36}
-        shadow-camera-top={36}
-        shadow-camera-bottom={-36}
-        shadow-camera-near={1}
-        shadow-camera-far={160}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.04}
-      />
+      <SceneLights evening={evening} />
+      {evening && <color attach="background" args={['#141a30']} />}
+      {/* effect passes: not over photo scans (they are not solid geometry) and not on the flat plan */}
+      {(softShadows || evening) && !scanFile && view !== 'plan' && <Effects evening={evening} />}
 
       {view === 'plan' ? (
         <OrthographicCamera key="ortho" makeDefault position={[plan.cx, 80, plan.cz + 0.01]} up={[0, 0, -1]} zoom={planZoom} near={0.1} far={300} />
@@ -482,7 +476,7 @@ export function Viewport() {
   return (
     <div className={recording ? 'viewport recording' : 'viewport'} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       {/* while recording the picture is 1280 x 720 at 1.5 x, whatever the window size: a 1920 x 1080 video */}
-      <Canvas className="stage3d" shadows="percentage" dpr={recording ? 1.5 : [1, 2]} gl={{ antialias: true, powerPreference: 'high-performance' }} onCreated={({ gl }) => Object.assign(gl, { toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 0.88 })}>
+      <Canvas className="stage3d" frameloop={recording ? 'never' : 'always'} shadows="percentage" dpr={recording ? 1.5 : view === 'present' ? 1 : [1, 2]} gl={{ antialias: true, powerPreference: 'high-performance' }} onCreated={({ gl }) => Object.assign(gl, { toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 0.88 })}>
         <Scene />
         <CompassDriver />
         {recording && <RecordFrames />}

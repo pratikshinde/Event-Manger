@@ -2,12 +2,16 @@ import * as THREE from 'three';
 import type { ThreeEvent } from '@react-three/fiber';
 import type { Entrance } from '../scene/schema';
 import { WALL_NAMES, WALL_T, mainDoorX, stageRect, wallFrame, wallLength, planToWorld, type HallSpec } from '../venue/hall';
+import { clearOfModel } from '../venue/model';
 
 // Small bridges between the React UI (outside the 3D canvas) and the 3D scene (inside it),
 // plus the venue geometry that the camera, walking and placement all agree on.
 
 /** Placeholder building, metres. Centred on the origin. A real scan replaces it. */
 export const HALL = { w: 30, d: 20, h: 6 };
+
+/** how the current frame is drawn when effect passes are on; the video recorder uses it too */
+export const frameRenderer: { fn: null | (() => void) } = { fn: null };
 /** The front (entrance) wall is at z = +d/2; the door is centred in it. */
 export const DOOR = { w: 2.6, h: 2.7 };
 /** Everything a manager may place: the building, the forecourt, the path and the gate. Grows with a large custom hall. */
@@ -88,6 +92,7 @@ export function canWalk(x: number, z: number): boolean {
 
 /** Walls stop you except where there is a door; pillars stop you. */
 function canWalkHall(h: HallSpec, x: number, z: number): boolean {
+  if (h.model) return clearOfModel(h.model, x, z, 0.22); // narrower: real gates and gaps are tight
   const DOOR_MARGIN = 0.2;
   for (const w of WALL_NAMES) {
     const f = wallFrame(h, w);

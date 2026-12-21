@@ -49,6 +49,7 @@ const V = 3;
 function petal(o: PetalOpts, segU = U, segV = V): THREE.BufferGeometry {
   const pos: number[] = [];
   const col: number[] = [];
+  const uv: number[] = [];
   const idx: number[] = [];
   const ca = Math.cos(o.azimuth);
   const sa = Math.sin(o.azimuth);
@@ -74,6 +75,7 @@ function petal(o: PetalOpts, segU = U, segV = V): THREE.BufferGeometry {
       // shaded deep inside the flower, lighter towards the rim
       const s = o.dark + (o.light - o.dark) * Math.min(1, u * 1.15) - (j === 0 || j === segV ? 0 : 0.06 * (1 - u));
       col.push(s, s, s);
+      uv.push(j / segV, u);
     }
   }
   for (let i = 0; i < segU; i++)
@@ -85,6 +87,7 @@ function petal(o: PetalOpts, segU = U, segV = V): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
   return g;
@@ -114,10 +117,11 @@ interface Shell {
 
 /** A petal as a slice of a cup: it curves round the flower's axis, so layers nest inside each other. */
 function shell(o: Shell): THREE.BufferGeometry {
-  const SU = coarse ? 3 : 5;
-  const SV = coarse ? 3 : 4;
+  const SU = coarse ? 4 : 7;
+  const SV = coarse ? 4 : 6;
   const pos: number[] = [];
   const col: number[] = [];
+  const uv: number[] = [];
   const idx: number[] = [];
   for (let i = 0; i <= SU; i++) {
     const u = i / SU;
@@ -135,6 +139,7 @@ function shell(o: Shell): THREE.BufferGeometry {
       // deep shadow at the heart of the flower, a bright lip on every petal
       const c = o.dark + (o.light - o.dark) * u ** 1.3 + (i === SU ? 0.1 : 0);
       col.push(c, c, c);
+      uv.push(j / SV, u);
     }
   }
   for (let i = 0; i < SU; i++)
@@ -146,6 +151,7 @@ function shell(o: Shell): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
   return g;
@@ -206,12 +212,11 @@ function daisy(): THREE.BufferGeometry {
   for (let ring = 0; ring < 2; ring++)
     for (let i = 0; i < 15; i++)
       parts.push(
-        petal({ azimuth: (i / 15) * Math.PI * 2 + ring * 0.21, r0: 0.18, y0: ring * 0.05, length: 0.86 - ring * 0.2, width: 0.27, lift: 0.1 + ring * 0.28, curl: 0.3, cup: 0.3, dark: 0.6, light: 1.15 }, 3, 2),
+        petal({ azimuth: (i / 15) * Math.PI * 2 + ring * 0.21, r0: 0.18, y0: ring * 0.05, length: 0.86 - ring * 0.2, width: 0.27, lift: 0.1 + ring * 0.28, curl: 0.3, cup: 0.3, dark: 0.6, light: 1.15 }, 5, 2),
       );
   const eye = new THREE.SphereGeometry(0.25, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2);
   eye.scale(1, 0.55, 1);
   eye.translate(0, 0.04, 0);
-  eye.deleteAttribute('uv');
   const p = eye.getAttribute('position');
   const col: number[] = [];
   for (let i = 0; i < p.count; i++) {
@@ -255,7 +260,7 @@ function filler(): THREE.BufferGeometry {
     const a = rand() * Math.PI * 2;
     const d = Math.sqrt(rand());
     g.translate(Math.cos(a) * d, rand() * 0.8, Math.sin(a) * d);
-    g.deleteAttribute('uv');
+    (g.getAttribute('uv').array as Float32Array).fill(0.6); // a plain patch of the petal picture
     const n = g.getAttribute('position').count;
     const s = 0.85 + rand() * 0.3;
     g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(n * 3).fill(s), 3));
@@ -278,13 +283,56 @@ function geometry(kind: BloomKind, small: boolean) {
   return g;
 }
 
-let petalMat: THREE.MeshStandardMaterial | null = null;
-/** Soft, two-sided, and lit a little from within, the way thin petals let light through. */
+let petalMat: THREE.MeshPhysicalMaterial | null = null;
+
+/** The surface of a petal, drawn once: fine veins fanning from the heart, a paler rim, a little freckling.
+ *  The picture is near white, so the chosen flower colour stays the colour you see. */
+function petalTexture() {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d')!;
+  const rand = rng('petal');
+  const fade = g.createLinearGradient(0, size, 0, 0); // heart (bottom) to tip (top)
+  fade.addColorStop(0, '#c9bbb6');
+  fade.addColorStop(0.45, '#ece5e3');
+  fade.addColorStop(1, '#ffffff');
+  g.fillStyle = fade;
+  g.fillRect(0, 0, size, size);
+  g.lineCap = 'round';
+  for (let i = 0; i < 26; i++) {
+    const end = (i / 25) * size + (rand() - 0.5) * 8;
+    g.strokeStyle = `rgba(105, 62, 70, ${0.07 + rand() * 0.1})`;
+    g.lineWidth = 0.7 + rand() * 1.6;
+    g.beginPath();
+    g.moveTo(size / 2 + (rand() - 0.5) * 14, size);
+    g.quadraticCurveTo((size / 2 + end) / 2 + (rand() - 0.5) * 22, size * 0.5, end, size * (rand() * 0.2));
+    g.stroke();
+  }
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = rand() < 0.5 ? 'rgba(255,255,255,0.35)' : 'rgba(120,80,80,0.07)';
+    g.fillRect(rand() * size, rand() * size, 1.5, 1.5);
+  }
+  // the thin outer edge catches the light
+  g.fillStyle = 'rgba(255,255,255,0.22)';
+  g.fillRect(0, 0, 3, size);
+  g.fillRect(size - 3, 0, 3, size);
+  g.fillRect(0, 0, size, 4);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+/** Satin, two-sided, and lit a little from within, the way thin petals let light through (most at the edges). */
 function material() {
   if (petalMat) return petalMat;
-  petalMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0, side: THREE.DoubleSide });
+  petalMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, map: petalTexture(), roughness: 0.7, metalness: 0, sheen: 0.08, sheenRoughness: 0.7, sheenColor: '#ffffff', side: THREE.DoubleSide });
   petalMat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.05;');
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (0.03 + 0.05 * pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 2.0));',
+    );
   };
   return petalMat;
 }

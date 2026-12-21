@@ -25,6 +25,8 @@ export interface Stop {
   to?: V3;
   look?: V3;
   lookTo?: V3;
+  /** or follows these [camera, looks at] points */
+  path?: [V3, V3][];
 }
 
 /** Floor position of every chair in the design. */
@@ -56,6 +58,9 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const nameOf = (it: SceneItem) => getDecor(it.typeId)?.name ?? it.typeId;
 
 export function buildStops(items: SceneItem[], hall: HallSpec | null): Stop[] {
+  // a model of a real place brings its own walk-through; with decorations added, the usual arrangement views apply
+  if (!items.length && hall?.model?.tour?.length) return hall.model.tour;
+
   const f = venueFrame();
   const { w: W, d: L, cx, cz } = f;
   const doorX = (hall && mainDoorX(hall)) ?? cx;

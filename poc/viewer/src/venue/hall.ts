@@ -4,6 +4,8 @@
 // Pillars and the stage use plan coordinates: x from the left wall, y from the entrance wall.
 // In the 3D world the hall is centred on the origin, floor at y = 0, entrance wall at +Z, stage wall at -Z.
 
+import { parseModel, type SpaceModel } from './model';
+
 export const WALL_NAMES = ['entrance', 'stage', 'left', 'right'] as const;
 export type WallName = (typeof WALL_NAMES)[number];
 export const WALL_T = 0.3;
@@ -63,6 +65,8 @@ export interface HallSpec {
   /** plain floor colour (used with a photo detail layer) */
   floorColor?: string;
   pillarColor?: string;
+  /** the real place built from shapes: drawn instead of the four plain walls */
+  model?: SpaceModel;
 }
 
 export type V2 = [number, number];
@@ -120,9 +124,9 @@ export function parseHall(input: unknown): Result {
   };
 
   const size = {
-    width: num(d.size.width, 'Hall width', 3, 80),
-    length: num(d.size.length, 'Hall length', 3, 80),
-    height: num(d.size.height, 'Ceiling height', 2.2, 15),
+    width: num(d.size.width, 'Hall width', 3, d.model ? 300 : 80),
+    length: num(d.size.length, 'Hall length', 3, d.model ? 300 : 80),
+    height: num(d.size.height, 'Ceiling height', 2.2, d.model ? 40 : 15),
   };
   if (problems.length) return { error: problems.join(' ') };
 
@@ -216,6 +220,7 @@ export function parseHall(input: unknown): Result {
   if (d.floor === 'checker') hall.floor = 'checker';
   if (isColour(d.floorColor)) hall.floorColor = d.floorColor;
   if (isColour(d.pillarColor)) hall.pillarColor = d.pillarColor;
+  if (d.model) hall.model = parseModel(d.model);
 
   return problems.length ? { error: problems.slice(0, 4).join(' ') } : { hall };
 }

@@ -90,13 +90,13 @@ def to_splat_frame(run_dir, points, splats):
     swap = np.array([[0, 1, 0], [1, 0, 0], [0, 0, -1]], dtype=float)  # Nerfstudio's COLMAP world convention
     sample = points[np.random.default_rng(0).choice(len(points), min(400, len(points)), replace=False)]
     ref = splats[np.random.default_rng(1).choice(len(splats), min(60000, len(splats)), replace=False)]
-    size = np.median(np.linalg.norm(ref - np.median(ref, 0), axis=1))
     best = None
     for P in (np.eye(3), swap):
         q = (sample @ P.T @ T[:, :3].T + T[:, 3]) * s
         near = np.concatenate([np.sqrt(((q[i:i + 50, None] - ref[None]) ** 2).sum(2)).min(1)
                                for i in range(0, len(q), 50)])
-        err = np.median(near) / size
+        # measured against how widely the camera points are spread: the splats themselves can bunch up in one part of a big hall
+        err = np.median(near) / np.median(np.linalg.norm(q - np.median(q, 0), axis=1))
         if best is None or err < best[0]:
             best = (err, P)
     err, P = best
@@ -106,46 +106,66 @@ def to_splat_frame(run_dir, points, splats):
     return A, T[:, 3], s, err
 
 
-def gravity(ups, points, centres, unit):
-    """Start from how the phone was held at the beginning, then snap to the floor plane found near that."""
-    n0 = max(10, len(ups) // 8)
-    first = ups[:n0]
-    votes = [(first @ u > np.cos(np.radians(30))).sum() for u in first]
-    up = first[first @ first[int(np.argmax(votes))] > np.cos(np.radians(30))].mean(0)
-    up /= np.linalg.norm(up)
+def gravity(ups, rights, points, centres, unit):
+    """Which way is up, then the floor plane found near it.
 
-    # RANSAC: large planes roughly perpendicular to `up` that lie below the first cameras.
-    rng = np.random.default_rng(0)
-    tol = 0.02 * unit
-    start = centres[:n0]
-    best = (0, None, None)
-    for _ in range(4000):
-        a, b, c = points[rng.choice(len(points), 3, replace=False)]
-        n = np.cross(b - a, c - a)
-        length = np.linalg.norm(n)
-        if length < 1e-12:
-            continue
-        n /= length
-        if n @ up < 0:
-            n = -n
-        if n @ up < np.cos(np.radians(25)):
-            continue
-        h = (start - a) @ n
-        if np.median(h) < 0.15 * unit:  # a floor is clearly below the phone
-            continue
-        inliers = int((np.abs((points - a) @ n) < tol).sum())
-        if inliers > best[0]:
-            best = (inliers, n, a)
-    if best[1] is None:
-        print("No floor plane found: using the phone's upright direction. Set the floor in the viewer.")
-        return up, np.percentile(points @ up, 3), False
-    inl = points[np.abs((points - best[2]) @ best[1]) < tol]
-    mid = inl.mean(0)
-    n = np.linalg.svd(inl - mid)[2][2]
-    if n @ best[1] < 0:
-        n = -n
-    print(f"floor plane: {best[0]} of {len(points)} points, {np.degrees(np.arccos(min(1, n @ up))):.1f} deg from the phone's up")
-    return n, mid @ n, True
+    A phone is rarely rolled sideways, so the right-hand edge of every picture is level even when the camera is tilted up
+    or down. Up is therefore the direction at right angles to all of those edges. That needs the camera to turn during the
+    walk; if it never does, fall back to the average of the pictures' top direction.
+    """
+    mean = ups.mean(0)
+    mean /= np.linalg.norm(mean)
+    values, vectors = np.linalg.eigh(rights.T @ rights / len(rights))  # ascending
+    up = mean
+    if values[1] > 0.08:  # the camera turned enough for the answer to be unambiguous
+        up = vectors[:, 0] * np.sign(vectors[:, 0] @ mean)
+
+    # The floor is the LOWEST level with a real share of the points near the walk. (The level with the most points is often a
+    # table top or a scooter seat, and taking that for the floor makes the whole place come out two or three times too big.)
+    cam_h = centres @ up
+    flat = points - np.outer(points @ up, up)
+    path = (centres - np.outer(cam_h, up))[::max(1, len(centres) // 100)]
+    away = np.concatenate([np.sqrt(((flat[i:i + 2000, None] - path[None]) ** 2).sum(2)).min(1) for i in range(0, len(flat), 2000)])
+    near = points[away < 0.6 * unit] if (away < 0.6 * unit).sum() > 500 else points
+    h = near @ up - np.median(cam_h)  # negative below the camera
+    # The search spans from the deepest points up to just under the camera, so it suits a small room and a huge hall alike
+    # (limits taken from the size of the scene skipped the floor of a large hall altogether).
+    low = np.percentile(h, 0.5)
+    bins = np.linspace(low, 0.15 * low, 30)
+    step = bins[1] - bins[0]
+    if low < 0:
+        hist = np.histogram(h, bins=bins)[0]
+        share = np.convolve(hist, np.ones(3), mode="same")
+        enough = np.flatnonzero(share >= 0.03 * len(h))
+        if len(enough):
+            first = enough[0]
+            peak = first + int(np.argmax(hist[first:first + 4]))
+            level = bins[peak] + step / 2
+            inliers = near[np.abs(h - level) < 1.5 * step]
+            print(f"floor: {len(inliers)} of {len(near)} points near the walk, {-level / unit:.2f} below the camera (scene units)")
+            return up, float(np.median(inliers @ up)), True
+    print("No floor found: using the lowest points. Set the floor in the viewer.")
+    return up, np.percentile(points @ up, 3), False
+
+
+def on_route(pos, cams, camera_height, radius=0.5):
+    """Splats hanging where the person walked. Someone passed through there, so it is empty air: what is there is haze
+    the training put close to the camera. The floor (the lowest 25 cm) is left alone."""
+    steps = np.linalg.norm(np.diff(cams, axis=0), axis=1)
+    usual = max(np.median(steps), 1e-6)
+    route = [cams[:1]]
+    for a, b, length in zip(cams[:-1], cams[1:], steps):
+        if length < 4 * usual:  # a longer gap is a missing frame, not somewhere known to be walked
+            route.append(a + (b - a) * np.linspace(0, 1, int(length / 0.2) + 2)[1:, None])
+        else:
+            route.append(b[None])
+    route = np.concatenate(route)[:, [0, 2]]
+    found = np.zeros(len(pos), bool)
+    band = np.flatnonzero((pos[:, 1] > 0.25) & (pos[:, 1] < camera_height + 0.3))
+    for i in range(0, len(band), 5000):
+        part = band[i:i + 5000]
+        found[part] = ((pos[part][:, None, [0, 2]] - route[None]) ** 2).sum(2).min(1) < radius ** 2
+    return found
 
 
 def main():
@@ -154,6 +174,7 @@ def main():
     ap.add_argument("--model", required=True)
     ap.add_argument("--run", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--detail", action="store_true", help="Keep thin and translucent surfaces for texture fitting")
     a = ap.parse_args()
     camera_height = float(os.environ.get("CAMERA_HEIGHT") or 1.5)
 
@@ -167,10 +188,10 @@ def main():
     print(f"camera model matched to splat (relative error {err:.3f})")
 
     unit = np.median(np.linalg.norm(points - np.median(points, 0), axis=1))  # a length typical of this scene
-    up, floor, found = gravity(ups, points, centres, unit)
+    up, floor, found = gravity(ups, np.cross(forwards, ups), points, centres, unit)
 
     n0 = max(10, len(centres) // 8)
-    held = np.median(centres[:n0] @ up - floor)
+    held = np.median(centres @ up - floor)
     scale = camera_height / held if held > 1e-6 else 1.0
 
     # Rotation: `up` becomes +Y, and the first viewing direction (flattened) becomes -Z.
@@ -199,11 +220,23 @@ def main():
     subject = np.median(np.concatenate([
         np.sqrt(((pts_m[i:i + 500, None] - path[None]) ** 2).sum(2)).min(1) for i in range(0, len(pts_m), 500)]))
     print(f"typical distance from camera to surfaces: {subject:.1f} m")
-    keep = ((alpha > 0.08) & (sizes.max(1) < max(0.8, 0.05 * subject)) & (near < max(20.0, 3.0 * subject))
-            & (pos[:, 1] > -max(6.0, 0.3 * subject)))
-    cell = np.floor(pos / max(0.25, 0.0125 * subject)).astype(np.int64)
+    # A large hall is covered by fewer, bigger splats than a room, and its roof and far walls are a long way from the walk.
+    # Room limits punched holes in it, so they widen once the surfaces are more than a few metres away (rooms unchanged).
+    wide = max(0.0, subject - 2.0)
+    tests = {"faint": alpha > 0.08, "oversized": sizes.max(1) < max(0.8, 0.6 * wide),
+             "far from the walk": near < max(20.0, 6.0 * subject), "below the floor": pos[:, 1] > -max(6.0, 0.3 * subject)}
+    if wide > 0:  # a plain floor in a hall is a few very large splats: without them it comes out as holes
+        tests["oversized"] |= (np.abs(pos[:, 1]) < 0.5) & (sizes.max(1) < 4.0)
+    cell = np.floor(pos / max(0.25, 0.3 * wide)).astype(np.int64)
     _, inverse, counts = np.unique(cell, axis=0, return_inverse=True, return_counts=True)
-    keep &= counts[inverse.ravel()] >= 6
+    tests["isolated"] = counts[inverse.ravel()] >= 6
+    if a.detail:
+        tests["faint"] = alpha >= 1 / 255
+        tests["isolated"] = (counts[inverse.ravel()] >= 2) | (alpha >= 0.25)
+    if wide > 2.0:  # large halls only: in a small room the walking route is much of the room, and real things would go
+        tests["floating on the walking route"] = ~on_route(pos, cams, camera_height)
+    keep = np.logical_and.reduce(list(tests.values()))
+    print("removing: " + ", ".join(f"{int((~ok).sum())} {why}" for why, ok in tests.items()))
 
     q = np.stack([v["rot_0"], v["rot_1"], v["rot_2"], v["rot_3"]], 1).astype(np.float64)
     q /= np.linalg.norm(q, axis=1, keepdims=True)
@@ -223,6 +256,9 @@ def main():
 
     lo, hi = np.percentile(pos[keep], 1, axis=0), np.percentile(pos[keep], 99, axis=0)
     info = {
+        "colmap_to_venue": {"rotation": (R @ A).tolist(), "scale": float(s * scale),
+                            "translation": ((R @ (t * s) - origin) * scale).tolist()},
+        "detail": a.detail,
         "splats_in": int(len(v)), "splats_out": int(keep.sum()), "floor_found": bool(found),
         "camera_height_m_assumed": camera_height, "estimated_size_m": [round(float(d), 1) for d in hi - lo],
         "camera_path": [[round(float(c), 2) for c in p] for p in cams[::max(1, len(cams) // 100)]],
