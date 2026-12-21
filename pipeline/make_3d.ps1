@@ -5,6 +5,11 @@
 #   -Start, -Seconds   use only this part of the video (default: all of it)
 #   -Minutes           time budget; training is shortened if finding the camera positions runs long
 #   -CameraHeight      how high the camera was held, in metres (use the flying height for a drone)
+#   -Polish            the finished walk-through, about 40 min: sharper training, preview along the filmed path, blur
+#                      cleanup, a plain floor and walls. Writes <name>-final.venue.json and <name>-final.venue.splat.
+#   -NoWalls           with -Polish, for places that are not a closed room
+#   -Outside           required with -Polish. indoor-only: the video has no outside, so one is imagined.
+#                      recorded: the video shows the outside, so nothing is invented.
 #
 # Needs the WSL distro made by .\run.ps1 setup. Results go to data\out. Earlier results are never overwritten.
 param(
@@ -15,10 +20,14 @@ param(
   [ValidateRange(12, 120)][int]$Minutes = 18,
   [double]$CameraHeight = 1.5,
   [switch]$Detail,
+  [switch]$Polish,
+  [switch]$NoWalls,
+  [ValidateSet('indoor-only', 'recorded')][string]$Outside,
   [switch]$LevelAisle
 )
 $ErrorActionPreference = 'Stop'
 $distro = 'venue3d'
+if ($Polish -and -not $Outside) { throw 'Add -Outside indoor-only (the video has no outside, so one is imagined) or -Outside recorded.' }
 
 function ConvertTo-WslPath([string]$p) {
   $full = (Resolve-Path -LiteralPath $p).ProviderPath
@@ -41,6 +50,9 @@ $bash = @(
   'source /opt/pipeline/env.sh'
   if ($Detail -or $LevelAisle) { 'export DETAIL=1' }
   if ($LevelAisle) { 'export LEVEL_AISLE=1' }
+  if ($Polish) { 'export POLISH=1' }
+  if ($NoWalls) { 'export NO_WALLS=1' }
+  if ($Outside -eq 'recorded') { 'export OUTSIDE=outside-recorded' } elseif ($Outside) { 'export OUTSIDE=indoor-only' }
   "export DATA_OUT=$(ConvertTo-Quoted (ConvertTo-WslPath $out)) BUDGET_MIN=$Minutes CAMERA_HEIGHT=$(ConvertTo-Number $CameraHeight)"
   foreach ($k in 'MAX_FRAMES', 'MAX_STEPS', 'WIDTH') { $v = [Environment]::GetEnvironmentVariable($k); if ($v) { "export $k=$(ConvertTo-Quoted $v)" } }
   "sed 's/\r`$//' $(ConvertTo-Quoted $script) > /tmp/make_3d.sh"

@@ -135,5 +135,18 @@ sizes are written into the script):
 Load in the viewer: `pipeline/data/out/guildhall-final.venue.json`, then `guildhall-final.venue.splat`, and untick
 "Hide the placeholder building".
 
+**Any new video, in one command** (does the steps above; not the Guildhall-only building):
+
+    .\make_3d.ps1 <video> -Name <name> -Polish -Outside indoor-only   # or -Outside recorded
+
+Result: `data/out/<name>-final.venue.json` and `<name>-final.venue.splat`. Allow about 40 minutes and several GB free
+on the drive that holds the WSL environment. The floor picture is cut from a video frame; walls and ceiling are plain,
+in the scan's colours.
+
+The outside is imagined only when the video did not record it. Say which with `-Outside`: `indoor-only` adds a plain
+building with a roof, grounds and trees, labelled "Imagined" in the preview; `recorded` invents nothing and keeps the
+scanned ground. (`-NoWalls` is for a place that is not a closed room.) The Guildhall building is a more detailed one
+written by hand.
+
 **Known limits:** surfaces very close to the camera stay smeared; the floor is reconstructed, not scanned; the live
 preview runs at about 36 fps on Intel UHD graphics, so send customers the saved video.

@@ -5,11 +5,19 @@
 #
 # Environment: DATA_OUT (results), WORK_ROOT (working files), BUDGET_MIN=18, CAMERA_HEIGHT=1.5, MAX_FRAMES=180,
 #              MAX_STEPS=15000 (lower it for a rough, quick run)
+#              POLISH=1: the finished walk-through (about 40 min). Longer training, the detail pass, then polish.py:
+#              preview path, blur cleanup, plain floor and walls. NO_WALLS=1 for places that are not a closed room.
+#              OUTSIDE=indoor-only (imagine the outside) or outside-recorded (invent nothing): required with POLISH.
 set -euo pipefail
 
 SRC="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 video="$1"; name="$2"; start="${3:-0}"; length="${4:-0}"
 export DATA_OUT="${DATA_OUT:-/data/out}" WORK_ROOT="${WORK_ROOT:-/root/work/make3d}"
+if [[ "${POLISH:-0}" == 1 ]]; then
+  # asked now, not after half an hour of work
+  [[ "${OUTSIDE:-}" == indoor-only || "${OUTSIDE:-}" == outside-recorded ]] || { echo "POLISH=1 needs OUTSIDE=indoor-only or outside-recorded"; exit 1; }
+  export DETAIL=1; MAX_STEPS="${MAX_STEPS:-20000}"
+fi
 budget=$(( ${BUDGET_MIN:-18} * 60 ))
 [[ "$name" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "The name may only contain letters, digits, - and _: $name"; exit 1; }
 [[ -f "$video" ]] || { echo "Video not found: $video"; exit 1; }
@@ -66,10 +74,13 @@ python "$W/scripts/coverage.py" "$model" "$W/coverage.json" | tee -a "$W/pipelin
 # train for as long as the time budget allows (export and the quality check take about 2.5 minutes after it)
 left=$(( budget - SECONDS - 150 ))
 steps=$(python -c "print(min(${MAX_STEPS:-15000}, max(7000, int($left / 0.062) // 500 * 500)))")
+# polishing always trains in full: a budget used up by slow camera solving must not cut the quality
+stop=$((steps * 7 / 10))
+if [[ "${POLISH:-0}" == 1 ]]; then steps="${MAX_STEPS}"; stop=$((steps * 6 / 10)); fi
 echo "camera positions took $((t_camera / 60)) min $((t_camera % 60)) s: training $steps steps"
 before=$SECONDS
 # stop adding splats at 70% so that the rest of the training sharpens what is there
-ITERS="$steps" TRAIN_OPTS="--pipeline.model.stop-split-at $((steps * 7 / 10)) ${DETAIL_TRAIN:-}" bash "$W/scripts/video_to_splat.sh" "$video" "$name"
+ITERS="$steps" TRAIN_OPTS="--pipeline.model.stop-split-at $stop ${DETAIL_TRAIN:-}" bash "$W/scripts/video_to_splat.sh" "$video" "$name"
 t_train=$((SECONDS - before))
 
 echo; echo "=== quality check ==="
@@ -95,6 +106,14 @@ if [[ "${DETAIL:-0}" == 1 ]]; then
       "$DATA_OUT/$name-hall" --baseline "$DATA_OUT/$name-refined.venue.splat" --end-walls --epochs 4 --preview
     echo "Level hall scan: $name-hall.venue.splat"
   fi
+fi
+if [[ "${POLISH:-0}" == 1 ]]; then
+  echo "=== finishing: preview path, blur cleanup, floor and walls ==="
+  length_s="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$video")"
+  walls=(); [[ "${NO_WALLS:-0}" == 1 ]] && walls=(--no-walls)
+  walls+=("--$OUTSIDE")
+  python "$W/scripts/polish.py" "$W/native-detail" "$model" "$DATA_OUT/$name-refined.venue.splat" \
+    "$DATA_OUT/$name" "$length_s" "${walls[@]}"
 fi
 rm -rf "$W/database.db" "$W/database.global.db" "$W/export" "$W/clip.mp4" "$W/eval-renders"
 echo
