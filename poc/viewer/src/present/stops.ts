@@ -58,8 +58,9 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const nameOf = (it: SceneItem) => getDecor(it.typeId)?.name ?? it.typeId;
 
 export function buildStops(items: SceneItem[], hall: HallSpec | null): Stop[] {
-  // a model of a real place brings its own walk-through; with decorations added, the usual arrangement views apply
-  if (!items.length && hall?.model?.tour?.length) return hall.model.tour;
+  // a model of a real place brings its own walk-through; with decorations added, the usual arrangement views apply,
+  // unless the walk-through was made for them
+  if (hall?.model?.tour?.length && (!items.length || hall.model.tourWithItems)) return hall.model.tour;
 
   const f = venueFrame();
   const { w: W, d: L, cx, cz } = f;

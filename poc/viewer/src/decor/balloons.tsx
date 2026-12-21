@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { rng } from './util';
 import type { Pt } from './parts';
@@ -38,7 +38,7 @@ export const balloonCount = (s: BalloonShape, density: number) =>
 export const FINISHES = ['Glossy', 'Matte', 'Pearl', 'Chrome', 'Clear'];
 
 const FINISH: Record<string, THREE.MeshPhysicalMaterialParameters> = {
-  Glossy: { roughness: 0.28, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.1, envMapIntensity: 1.25 },
+  Glossy: { roughness: 0.34, metalness: 0, clearcoat: 0.9, clearcoatRoughness: 0.05, sheen: 0.25, sheenRoughness: 0.45, envMapIntensity: 1.1 },
   Matte: { roughness: 0.72, metalness: 0, clearcoat: 0, sheen: 0.35, sheenRoughness: 0.6, envMapIntensity: 0.8 },
   Pearl: { roughness: 0.24, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.18, iridescence: 0.6, iridescenceIOR: 1.35, envMapIntensity: 1.3 },
   Chrome: { roughness: 0.14, metalness: 1, clearcoat: 0.4, envMapIntensity: 2.4 },
@@ -55,17 +55,25 @@ function latex(finish = 'Glossy') {
       [0.2, -0.98], [0.45, -0.87], [0.68, -0.69], [0.86, -0.45], [0.97, -0.17], [1, 0.12],
       [0.95, 0.42], [0.82, 0.66], [0.6, 0.85], [0.33, 0.96], [0, 1],
     ].map(([x, y]) => new THREE.Vector2(x, y));
-    shape = new THREE.LatheGeometry(profile, 24);
+    shape = new THREE.LatheGeometry(profile, 32);
+    // latex is thick and deep in colour at the neck, where it is barely stretched, and paler over the crown
+    const at = shape.getAttribute('position');
+    const tone = new Float32Array(at.count * 3);
+    for (let i = 0; i < at.count; i++) {
+      const y = at.getY(i);
+      tone.fill(y < -1.04 ? 0.62 : 0.8 + 0.26 * Math.min(1, (y + 1.04) / 1.7), i * 3, i * 3 + 3);
+    }
+    shape.setAttribute('color', new THREE.BufferAttribute(tone, 3));
   }
   let mat = mats.get(finish);
   if (!mat) {
-    mat = new THREE.MeshPhysicalMaterial(FINISH[finish] ?? FINISH.Glossy);
+    mat = new THREE.MeshPhysicalMaterial({ ...(FINISH[finish] ?? FINISH.Glossy), vertexColors: true });
     // stretched latex lets a little light through, so the shaded side is never dead
     if (finish !== 'Chrome')
       mat.onBeforeCompile = (shader) => {
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <emissivemap_fragment>',
-          '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (0.03 + 0.07 * pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 2.0));',
+          '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (0.04 + 0.16 * pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 2.5));',
         );
       };
     mats.set(finish, mat);
@@ -185,8 +193,28 @@ export function Balloons({ shape, length, height, sag, density, size, spread, co
       cols.push(palette[Math.floor(rand() * palette.length)]);
     }
     settle(at, radius);
-    const matrices = at.map((p, i) => new THREE.Matrix4().compose(p, turns[i], new THREE.Vector3(radius[i] * 1.03, radius[i] * 1.14, radius[i] * 1.03)));
-    return { total: count + fillers, matrices, cols };
+    const matrices = at.map((p, i) => {
+      const long = 1.06 + 0.2 * rand();
+      return new THREE.Matrix4().compose(p, turns[i], new THREE.Vector3(radius[i] * 1.02, radius[i] * long, radius[i] * 0.98));
+    });
+    // curled ribbon tails, as balloon decorators leave them
+    const ribbons: { geo: THREE.TubeGeometry; color: THREE.Color }[] = [];
+    const tails = Math.max(4, Math.round(pathLength(s) * 2.2));
+    for (let i = 0; i < tails; i++) {
+      const k = Math.floor(rand() * count);
+      const from = at[k];
+      const drop = Math.min(from.y - radius[k] - 0.02, 0.25 + 0.4 * rand());
+      if (drop < 0.12) continue;
+      const phase = rand() * Math.PI * 2;
+      const pts = Array.from({ length: 40 }, (_, j) => {
+        const u = j / 39;
+        const turn = phase + u * Math.PI * 9;
+        const wide = 0.022 * Math.min(1, u * 4);
+        return new THREE.Vector3(from.x + Math.cos(turn) * wide, from.y - radius[k] - u * drop, from.z + radius[k] * 0.5 + Math.sin(turn) * wide);
+      });
+      ribbons.push({ geo: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 0.0035, 4), color: cols[k] });
+    }
+    return { total: count + fillers, matrices, cols, ribbons };
   }, [shape, length, height, sag, density, size, spread, colorKey, seed]);
 
   useLayoutEffect(() => {
@@ -201,7 +229,16 @@ export function Balloons({ shape, length, height, sag, density, size, spread, co
     m.computeBoundingBox();
   }, [data]);
 
+  useEffect(() => () => data.ribbons.forEach((r) => r.geo.dispose()), [data]);
+
   return (
-    <instancedMesh key={data.total} ref={ref} args={[latex(finish).geo, latex(finish).mat, data.total]} castShadow />
+    <>
+      <instancedMesh key={data.total} ref={ref} args={[latex(finish).geo, latex(finish).mat, data.total]} castShadow />
+      {data.ribbons.map((r, i) => (
+        <mesh key={i} geometry={r.geo}>
+          <meshStandardMaterial color={r.color} roughness={0.35} metalness={0.35} />
+        </mesh>
+      ))}
+    </>
   );
 }

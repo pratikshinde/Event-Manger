@@ -52,6 +52,8 @@ export interface TourStop {
 
 export interface SpaceModel {
   tour?: TourStop[];
+  /** the walk-through was made for the decorated room, so it is used with decorations too */
+  tourWithItems?: boolean;
   /** picture name -> data:image URL (never a web address: a venue file must not make the viewer call out) */
   textures: Record<string, string>;
   parts: Part[];
@@ -113,7 +115,7 @@ export function parseModel(input: unknown): SpaceModel | undefined {
   if (!parts.length) return undefined;
   const tour = (Array.isArray(d.tour) ? d.tour : []).filter(validStop).slice(0, 20) as TourStop[];
   return {
-    ...(tour.length ? { tour } : {}),
+    ...(tour.length ? { tour, ...(d.tourWithItems === true ? { tourWithItems: true } : {}) } : {}),
     textures,
     parts,
     solids: Array.isArray(d.solids) ? d.solids.filter((s: unknown) => nums(s, 5)).slice(0, 800) : [],

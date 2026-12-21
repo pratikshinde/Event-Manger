@@ -20,7 +20,7 @@ export const usePresent = create<{ stops: Stop[]; i: number; playing: boolean; d
 export function startPreview() {
   const st = useEditor.getState();
   useUi.getState().set({ panel: null, list: false });
-  usePresent.setState({ stops: buildStops(st.items, st.hall), i: 0, playing: true, details: window.innerWidth > 900 && (st.items.length > 0 || !st.hall?.model?.tour) });
+  usePresent.setState({ stops: buildStops(st.items, st.hall), i: 0, playing: true, details: window.innerWidth > 900 && (st.items.length > 0 || !st.hall?.model?.tour) && !st.hall?.model?.tourWithItems });
   st.setViewMode('present');
 }
 
