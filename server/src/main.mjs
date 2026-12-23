@@ -7,15 +7,18 @@
 //   SECURE_COOKIE  set to 1 when the site is served over https
 //   TRUST_PROXY    set to 1 behind a reverse proxy, so limits apply to each visitor and not to the proxy
 //   BACKUP_DIR     server/data/backups. A daily copy of the database; better on another drive.
+//   LOG_DIR        server/data/logs. One file a day, the last 30 kept. /api/health says whether the server is well.
 
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.mjs';
 import { backup } from './backup.mjs';
 import { openDb } from './db.mjs';
+import { fileLog } from './log.mjs';
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
-const { PORT = '8787', HOST = '127.0.0.1', DB_PATH = here('../data/venue3d.db'), SIGNUP_CODE = '', SECURE_COOKIE, TRUST_PROXY, BACKUP_DIR = here('../data/backups') } = process.env;
+const { PORT = '8787', HOST = '127.0.0.1', DB_PATH = here('../data/venue3d.db'), SIGNUP_CODE = '', SECURE_COOKIE, TRUST_PROXY, BACKUP_DIR = here('../data/backups'), LOG_DIR = here('../data/logs') } = process.env;
+const log = fileLog(LOG_DIR);
 
 const local = HOST === '127.0.0.1' || HOST === '::1' || HOST === 'localhost';
 const allowSignup = local || !!SIGNUP_CODE;
@@ -25,6 +28,7 @@ const saveCopy = () => {
     backup(db, BACKUP_DIR);
   } catch (e) {
     console.error('The backup failed:', e.message);
+    log('backup-failed', { message: e.message });
   }
 };
 saveCopy();
@@ -32,6 +36,7 @@ setInterval(saveCopy, 6 * 3600_000).unref();
 
 const app = createApp({
   db,
+  log,
   trustProxy: TRUST_PROXY === '1',
   signupCode: SIGNUP_CODE,
   allowSignup,
@@ -40,6 +45,7 @@ const app = createApp({
 });
 
 createServer(app).listen(Number(PORT), HOST, () => {
+  log('started', { port: Number(PORT), host: HOST });
   console.log(`Venue 3D server on http://${HOST.includes(':') ? `[${HOST}]` : HOST}:${PORT}`);
   if (!allowSignup) console.log('Sign-up is closed: set SIGNUP_CODE to allow new accounts.');
 });

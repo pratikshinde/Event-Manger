@@ -105,8 +105,10 @@ const priceList = (p) => {
  * @param allowSignup false closes sign-up altogether
  * @param trustProxy true behind a reverse proxy, so the visitor's address is read from X-Forwarded-For
  * @param limits how much one company may keep
+ * @param log called with (event, fields) for what is worth knowing later
  */
-export function createApp({ db, signupCode = '', allowSignup = true, secureCookie = false, distDir, trustProxy = false, limits = {} }) {
+export function createApp({ db, signupCode = '', allowSignup = true, secureCookie = false, distDir, trustProxy = false, limits = {}, log = () => {} }) {
+  const reports = failureLimit(20);
   const { projects: maxProjects = 500, bytes: maxBytes = 100 * 1024 * 1024 } = limits;
   // wrong passwords are counted for each visitor, so a stranger cannot easily lock someone else out;
   // the higher count for the email alone still slows guessing from many addresses
@@ -145,7 +147,28 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
     const { method } = req;
     const origin = req.headers.origin;
     if (method !== 'GET' && origin && URL.parse(origin)?.host !== req.headers.host) throw new HttpError(403, 'Requests from other websites are not allowed.');
+    if (path === '/api/health' && method === 'GET') {
+      try {
+        db.prepare('SELECT 1').get();
+      } catch {
+        throw new HttpError(503, 'The database cannot be read.');
+      }
+      return { ok: true, upSeconds: Math.round(process.uptime()) };
+    }
     const user = sessionUser(db, cookie(req, COOKIE));
+    req.who = user ? { user: user.id, org: user.orgId } : {};
+
+    if (path === '/api/client-error' && method === 'POST') {
+      const body = await readJson(req);
+      const from = address(req);
+      // a page stuck in a loop, or someone being a nuisance, must not fill the log
+      if (!reports.blocked(from)) {
+        reports.fail(from);
+        const cut = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+        log('browser-error', { ...req.who, message: cut(body.message, 500), stack: cut(body.stack, 2000), page: cut(body.page, 200) });
+      }
+      return {};
+    }
 
     if (path === '/api/me' && method === 'GET') return { user: user ? me(user) : null, signup: allowSignup, codeNeeded: !!signupCode };
 
@@ -157,6 +180,7 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
         if (signups.blocked(from)) throw new HttpError(429, 'Too many tries. Wait 15 minutes.');
         if (typeof body.code !== 'string' || !sameSecret(body.code, signupCode)) {
           signups.fail(from);
+          log('signup-refused', { ip: from });
           throw new HttpError(403, 'That invite code is not right.');
         }
       }
@@ -171,6 +195,7 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
       const userId = randomUUID();
       db.prepare('INSERT INTO orgs (id, name, created_at) VALUES (?, ?, ?)').run(orgId, company, now);
       db.prepare('INSERT INTO users (id, org_id, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)').run(userId, orgId, email, hash, now);
+      log('signup', { user: userId, org: orgId });
       return { user: me(signIn(res, userId)) };
     }
 
@@ -184,9 +209,11 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
       if (!found || !ok) {
         logins.fail(who);
         emailLogins.fail(email);
+        log('login-failed', { user: found?.id, ip: address(req) });
         throw new HttpError(401, 'Wrong email or password.');
       }
       logins.clear(who);
+      log('login', { user: found.id, ip: address(req) });
       return { user: me(signIn(res, found.id)) };
     }
 
@@ -198,10 +225,12 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
       const { password_hash } = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(user.id);
       if (!(await checkPassword(String(body.current ?? '').slice(0, 200), password_hash))) {
         logins.fail(user.id);
+        log('password-change-failed', req.who);
         throw new HttpError(403, 'The current password is not right.');
       }
       db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(await hashPassword(next), user.id);
       endOtherSessions(db, user.id, cookie(req, COOKIE));
+      log('password-changed', req.who);
       return {};
     }
 
@@ -222,6 +251,7 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
         db.prepare(
           'INSERT INTO price_lists (org_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT (org_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at',
         ).run(user.orgId, data, new Date().toISOString());
+        log('prices-saved', req.who);
         return { prices: JSON.parse(data) };
       }
       throw new HttpError(405, 'Not allowed.');
@@ -264,6 +294,7 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
     if (id && method === 'DELETE') {
       mine(user, id);
       db.prepare('DELETE FROM projects WHERE id = ? AND org_id = ?').run(id, user.orgId);
+      log('project-deleted', { ...req.who, project: id });
       return {};
     }
     throw new HttpError(405, 'Not allowed.');
@@ -296,6 +327,13 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
     res.setHeader('Referrer-Policy', 'same-origin');
     res.setHeader('Content-Security-Policy', POLICY);
     if (secureCookie) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+    const started = performance.now();
+    res.on('finish', () => {
+      const path = req.url.split('?')[0];
+      // API calls, and anything that failed; not every picture and script, nor the health checks
+      if (path === '/api/health' || (!path.startsWith('/api/') && res.statusCode < 400)) return;
+      log('request', { method: req.method, path: path.slice(0, 200), status: res.statusCode, ms: Math.round(performance.now() - started), ...req.who });
+    });
     try {
       const path = new URL(req.url, 'http://local').pathname;
       if (!path.startsWith('/api/')) return await file(res, path);
@@ -303,7 +341,10 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(body));
     } catch (e) {
-      if (!(e instanceof HttpError)) console.error(e);
+      if (!(e instanceof HttpError)) {
+        console.error(e);
+        log('server-error', { path: req.url.split('?')[0].slice(0, 200), stack: String(e?.stack ?? e).slice(0, 2000) });
+      }
       const status = e instanceof HttpError ? e.status : 500;
       res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ error: status === 500 ? 'Something went wrong on the server.' : e.message }));

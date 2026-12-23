@@ -40,6 +40,10 @@ invite code a new company needs) and `SECURE_COOKIE=1`: the settings are listed 
 Passwords can be changed under **Projects**; there is no reset for a forgotten one. The server copies the database daily
 to `server/data/backups` (set `BACKUP_DIR` to another drive), and limits each company to 500 projects and 100 MB.
 
+**Logs** are in `server/data/logs`, one file a day for 30 days, one line of JSON each: requests, sign-ins and refused
+ones, password changes, deletions, server errors and errors from users' browsers. They hold ids and network addresses,
+not emails, passwords or designs. `/api/health` answers when the server and database are well. There are no alerts yet.
+
 Each company sees only its own projects. A save that would overwrite a newer one is refused. Room scans are not saved
 with a project yet. `docs/saas-plan.md` proposes NestJS, Postgres and a bought sign-in
 service; this simpler server needs no paid account and is meant for the pilot.
