@@ -12,9 +12,12 @@ This folder is a standalone project that happens to live inside the FCT repo. It
 cd 3d-event-platform/poc/viewer
 npm install
 npm run dev        # http://localhost:5173
+npm test           # decor, halls, layouts and saved designs
 npm run typecheck
 npm run build
 ```
+
+GitHub runs the tests and the build on every push to `main` and on pull requests (`.github/workflows/ci.yml`).
 
 ## What the manager can do
 

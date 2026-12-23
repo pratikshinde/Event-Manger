@@ -30,7 +30,7 @@ export function sampleDesign() {
   const plan = generatePlan(
     {
       eventType: 'Reception',
-      guests: 96,
+      guests: 80,
       hall: 'current',
       seating: 'round',
       stage: 'royal',
