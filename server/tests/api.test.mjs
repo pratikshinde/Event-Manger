@@ -103,6 +103,32 @@ test('things that are not designs are refused', async () => {
   assert.equal((await a('POST', '/api/projects', { name: 'x', doc: { hello: 1 } })).status, 400);
 });
 
+test('changing the password needs the old one and signs out other places', async () => {
+  const other = browser();
+  await other('POST', '/api/login', { email: 'b@example.test', password });
+  const next = randomBytes(9).toString('base64url');
+  assert.equal((await b('POST', '/api/password', { current: 'wrong-password', next })).status, 403);
+  assert.equal((await b('POST', '/api/password', { current: password, next: 'short' })).status, 400);
+  assert.equal((await b('POST', '/api/password', { current: password, next })).status, 200);
+  assert.equal((await b('GET', '/api/me')).user.email, 'b@example.test');
+  assert.equal((await other('GET', '/api/me')).user, null);
+  assert.equal((await other('POST', '/api/login', { email: 'b@example.test', password })).status, 401);
+  assert.equal((await other('POST', '/api/login', { email: 'b@example.test', password: next })).status, 200);
+  await b('POST', '/api/password', { current: next, next: password });
+});
+
+test('a company cannot save more than its limit', async () => {
+  const small = createServer(createApp({ db, limits: { projects: 1 } }));
+  await new Promise((r) => small.listen(0, '127.0.0.1', r));
+  const at = `http://127.0.0.1:${small.address().port}`;
+  const login = await fetch(`${at}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'a@example.test', password }) });
+  const headers = { 'Content-Type': 'application/json', Cookie: login.headers.get('set-cookie').split(';')[0] };
+  const res = await fetch(`${at}/api/projects`, { method: 'POST', headers, body: JSON.stringify({ name: 'one too many', doc }) });
+  assert.equal(res.status, 413);
+  assert.match(res.headers.get('content-security-policy'), /default-src 'self'/);
+  small.close();
+});
+
 test('signing out ends the session, and wrong passwords are limited', async () => {
   await a('POST', '/api/logout', {});
   assert.equal((await a('GET', '/api/me')).user, null);

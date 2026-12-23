@@ -161,6 +161,12 @@ export const signOut = () =>
     if (usePricing.getState().saved?.owner) keepPrices('', null); // the next person here must not see this company's rates
   });
 
+export const changePassword = (current: string, next: string) =>
+  run(async () => {
+    await call('POST', '/password', { current, next });
+    return 'Password changed. You are signed out everywhere else.';
+  });
+
 export const saveAsNew = (name: string, clientName: string) =>
   run(async () => {
     const { project } = await call<{ project: Project }>('POST', '/projects', { name, clientName, doc: useEditor.getState().toDoc() });

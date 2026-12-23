@@ -4,10 +4,24 @@ import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
-import { SESSION_DAYS, checkPassword, endSession, failureLimit, hashPassword, sameSecret, sessionUser, startSession } from './auth.mjs';
+import { SESSION_DAYS, checkPassword, endOtherSessions, endSession, failureLimit, hashPassword, sameSecret, sessionUser, startSession } from './auth.mjs';
 
 const MAX_BODY = 5 * 1024 * 1024;
 const COOKIE = 'venue3d_session';
+// The app loads nothing from other sites. 'wasm-unsafe-eval' and blob: workers are for the room-scan renderer.
+const POLICY = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval' blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
+  "connect-src 'self' data: blob:",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -58,6 +72,12 @@ const text = (value, label, max, { optional = false } = {}) => {
   return s;
 };
 
+const newPassword = (value) => {
+  const password = typeof value === 'string' ? value : '';
+  if (password.length < 10 || password.length > 200) throw new HttpError(400, 'Use a password of at least 10 characters.');
+  return password;
+};
+
 const design = (doc) => {
   if (!doc || typeof doc !== 'object' || doc.schemaVersion !== 1 || !Array.isArray(doc.items)) throw new HttpError(400, 'That is not a design.');
   return JSON.stringify(doc);
@@ -83,9 +103,15 @@ const priceList = (p) => {
  * @param db an open database
  * @param signupCode if set, a new company account needs this code
  * @param allowSignup false closes sign-up altogether
+ * @param trustProxy true behind a reverse proxy, so the visitor's address is read from X-Forwarded-For
+ * @param limits how much one company may keep
  */
-export function createApp({ db, signupCode = '', allowSignup = true, secureCookie = false, distDir }) {
-  const logins = failureLimit();
+export function createApp({ db, signupCode = '', allowSignup = true, secureCookie = false, distDir, trustProxy = false, limits = {} }) {
+  const { projects: maxProjects = 500, bytes: maxBytes = 100 * 1024 * 1024 } = limits;
+  // wrong passwords are counted for each visitor, so a stranger cannot easily lock someone else out;
+  // the higher count for the email alone still slows guessing from many addresses
+  const logins = failureLimit(8);
+  const emailLogins = failureLimit(50);
   const signups = failureLimit();
   // checked against when the email is unknown, so that both cases take the same time
   const noUser = hashPassword(randomUUID());
@@ -98,6 +124,14 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
     return sessionUser(db, token);
   };
   const me = (u) => ({ email: u.email, company: u.company });
+  const address = (req) => (trustProxy && req.headers['x-forwarded-for']?.split(',').at(-1).trim()) || req.socket.remoteAddress || '';
+
+  /** refuses a save that would take the company over its limits; `replacing` is the project being saved over */
+  const checkRoom = (user, doc, replacing = '') => {
+    const used = db.prepare('SELECT count(*) AS n, coalesce(sum(length(CAST(doc AS BLOB))), 0) AS bytes FROM projects WHERE org_id = ? AND id <> ?').get(user.orgId, replacing);
+    if (!replacing && used.n >= maxProjects) throw new HttpError(413, `You have ${maxProjects} saved projects, the most allowed. Delete some first.`);
+    if (used.bytes + Buffer.byteLength(doc) > maxBytes) throw new HttpError(413, 'Your saved projects are full. Delete some first.');
+  };
 
   const mine = (user, id) => {
     const row = db.prepare('SELECT * FROM projects WHERE id = ? AND org_id = ?').get(id, user.orgId);
@@ -118,7 +152,7 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
     if (path === '/api/signup' && method === 'POST') {
       if (!allowSignup) throw new HttpError(403, 'New accounts are closed. Ask for one to be made for you.');
       const body = await readJson(req);
-      const from = req.socket.remoteAddress ?? '';
+      const from = address(req);
       if (signupCode) {
         if (signups.blocked(from)) throw new HttpError(429, 'Too many tries. Wait 15 minutes.');
         if (typeof body.code !== 'string' || !sameSecret(body.code, signupCode)) {
@@ -129,8 +163,7 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
       const company = text(body.company, 'Company name', 80);
       const email = text(body.email, 'Email', 200).toLowerCase();
       if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw new HttpError(400, 'That email address does not look right.');
-      const password = typeof body.password === 'string' ? body.password : '';
-      if (password.length < 10 || password.length > 200) throw new HttpError(400, 'Use a password of at least 10 characters.');
+      const password = newPassword(body.password);
       const hash = await hashPassword(password);
       if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(409, 'That email already has an account. Sign in instead.');
       const now = new Date().toISOString();
@@ -144,15 +177,32 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
     if (path === '/api/login' && method === 'POST') {
       const body = await readJson(req);
       const email = text(body.email, 'Email', 200).toLowerCase();
-      if (logins.blocked(email)) throw new HttpError(429, 'Too many wrong passwords. Wait 15 minutes.');
+      const who = `${email} ${address(req)}`;
+      if (logins.blocked(who) || emailLogins.blocked(email)) throw new HttpError(429, 'Too many wrong passwords. Wait 15 minutes.');
       const found = db.prepare('SELECT id, password_hash FROM users WHERE email = ?').get(email);
       const ok = await checkPassword(String(body.password ?? '').slice(0, 200), found?.password_hash ?? (await noUser));
       if (!found || !ok) {
-        logins.fail(email);
+        logins.fail(who);
+        emailLogins.fail(email);
         throw new HttpError(401, 'Wrong email or password.');
       }
-      logins.clear(email);
+      logins.clear(who);
       return { user: me(signIn(res, found.id)) };
+    }
+
+    if (path === '/api/password' && method === 'POST') {
+      if (!user) throw new HttpError(401, 'Sign in first.');
+      const body = await readJson(req);
+      const next = newPassword(body.next);
+      if (logins.blocked(user.id)) throw new HttpError(429, 'Too many wrong passwords. Wait 15 minutes.');
+      const { password_hash } = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(user.id);
+      if (!(await checkPassword(String(body.current ?? '').slice(0, 200), password_hash))) {
+        logins.fail(user.id);
+        throw new HttpError(403, 'The current password is not right.');
+      }
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(await hashPassword(next), user.id);
+      endOtherSessions(db, user.id, cookie(req, COOKIE));
+      return {};
     }
 
     if (path === '/api/logout' && method === 'POST') {
@@ -191,6 +241,7 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
       const name = text(body.name, 'Project name', 120);
       const clientName = text(body.clientName, 'Customer name', 120, { optional: true });
       const doc = design(body.doc);
+      checkRoom(user, doc);
       const newId = randomUUID();
       const now = new Date().toISOString();
       db.prepare('INSERT INTO projects (id, org_id, name, client_name, doc, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(newId, user.orgId, name, clientName, doc, now, now);
@@ -206,6 +257,7 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
       const row = mine(user, id);
       // saved by someone else since it was opened: do not write over their work without being told to
       if (body.version !== row.version) throw new HttpError(409, 'This project was saved somewhere else after you opened it. Open it again, or save yours as a new project.');
+      checkRoom(user, doc, id);
       db.prepare('UPDATE projects SET doc = ?, version = version + 1, updated_at = ? WHERE id = ? AND org_id = ?').run(doc, new Date().toISOString(), id, user.orgId);
       return { project: summary(mine(user, id)) };
     }
@@ -220,7 +272,13 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
   const root = distDir ? resolve(distDir) : null;
   async function file(res, path) {
     if (!root) throw new HttpError(404, 'Not found.');
-    let target = resolve(join(root, decodeURIComponent(path)));
+    let name;
+    try {
+      name = decodeURIComponent(path);
+    } catch {
+      throw new HttpError(404, 'Not found.');
+    }
+    let target = resolve(join(root, name));
     if (target !== root && !target.startsWith(root + sep)) throw new HttpError(404, 'Not found.');
     let info = await stat(target).catch(() => null);
     if (!info || info.isDirectory()) {
@@ -236,6 +294,8 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('Content-Security-Policy', POLICY);
+    if (secureCookie) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     try {
       const path = new URL(req.url, 'http://local').pathname;
       if (!path.startsWith('/api/')) return await file(res, path);

@@ -5,19 +5,34 @@
 //   DB_PATH        server/data/venue3d.db
 //   SIGNUP_CODE    invite code that a new company account needs. Without it, sign-up is open only on 127.0.0.1.
 //   SECURE_COOKIE  set to 1 when the site is served over https
+//   TRUST_PROXY    set to 1 behind a reverse proxy, so limits apply to each visitor and not to the proxy
+//   BACKUP_DIR     server/data/backups. A daily copy of the database; better on another drive.
 
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.mjs';
+import { backup } from './backup.mjs';
 import { openDb } from './db.mjs';
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
-const { PORT = '8787', HOST = '127.0.0.1', DB_PATH = here('../data/venue3d.db'), SIGNUP_CODE = '', SECURE_COOKIE } = process.env;
+const { PORT = '8787', HOST = '127.0.0.1', DB_PATH = here('../data/venue3d.db'), SIGNUP_CODE = '', SECURE_COOKIE, TRUST_PROXY, BACKUP_DIR = here('../data/backups') } = process.env;
 
 const local = HOST === '127.0.0.1' || HOST === '::1' || HOST === 'localhost';
 const allowSignup = local || !!SIGNUP_CODE;
+const db = openDb(DB_PATH);
+const saveCopy = () => {
+  try {
+    backup(db, BACKUP_DIR);
+  } catch (e) {
+    console.error('The backup failed:', e.message);
+  }
+};
+saveCopy();
+setInterval(saveCopy, 6 * 3600_000).unref();
+
 const app = createApp({
-  db: openDb(DB_PATH),
+  db,
+  trustProxy: TRUST_PROXY === '1',
   signupCode: SIGNUP_CODE,
   allowSignup,
   secureCookie: SECURE_COOKIE === '1',

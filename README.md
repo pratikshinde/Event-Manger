@@ -37,8 +37,11 @@ To run it as one web address, build the app first (`npm run build` in `poc/viewe
 the API together on port 8787. To open it to other computers it must be behind https. Set `HOST`, `SIGNUP_CODE` (the
 invite code a new company needs) and `SECURE_COOKIE=1`: the settings are listed at the top of `server/src/main.mjs`.
 
+Passwords can be changed under **Projects**; there is no reset for a forgotten one. The server copies the database daily
+to `server/data/backups` (set `BACKUP_DIR` to another drive), and limits each company to 500 projects and 100 MB.
+
 Each company sees only its own projects. A save that would overwrite a newer one is refused. Room scans are not saved
-with a project yet, and there is no password reset. `docs/saas-plan.md` proposes NestJS, Postgres and a bought sign-in
+with a project yet. `docs/saas-plan.md` proposes NestJS, Postgres and a bought sign-in
 service; this simpler server needs no paid account and is meant for the pilot.
 
 ## Price list and quote

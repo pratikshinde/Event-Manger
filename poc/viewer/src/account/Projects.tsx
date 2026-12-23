@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useEditor } from '../scene/store';
-import { deleteProject, openProject, saveAsNew, saveCurrent, signIn, signOut, useAccount, type Project } from './store';
+import { changePassword, deleteProject, openProject, saveAsNew, saveCurrent, signIn, signOut, useAccount, type Project } from './store';
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -70,6 +70,32 @@ function SaveNew() {
   );
 }
 
+function Password() {
+  const busy = useAccount((s) => s.busy);
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const el = e.currentTarget;
+    const form = new FormData(el);
+    void changePassword(String(form.get('current')), String(form.get('next'))).then(() => el.reset());
+  };
+  return (
+    <details className="fold">
+      <summary>Change password</summary>
+      <form onSubmit={submit}>
+        <label>
+          Current password
+          <input name="current" type="password" required maxLength={200} autoComplete="current-password" />
+        </label>
+        <label>
+          New password <small>at least 10 characters</small>
+          <input name="next" type="password" required minLength={10} maxLength={200} autoComplete="new-password" />
+        </label>
+        <button disabled={busy}>Change password</button>
+      </form>
+    </details>
+  );
+}
+
 function List() {
   const { user, projects, current, busy } = useAccount();
 
@@ -109,6 +135,7 @@ function List() {
           </li>
         ))}
       </ul>
+      <Password />
     </>
   );
 }

@@ -36,6 +36,11 @@ export function endSession(db, token) {
   if (token) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha(token));
 }
 
+/** signs the person out everywhere except where they are now */
+export function endOtherSessions(db, userId, token) {
+  db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?').run(userId, sha(token ?? ''));
+}
+
 /** who a session token belongs to, or undefined */
 export function sessionUser(db, token) {
   if (!token) return undefined;
