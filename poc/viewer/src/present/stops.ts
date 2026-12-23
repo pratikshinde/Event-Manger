@@ -1,5 +1,7 @@
 // Works out, from whatever is in the design, the handful of views that explain it to a customer.
 
+import { totalOf } from '../pricing/rates';
+import { currentPrices } from '../pricing/store';
 import { chairLayout } from '../decor/types/chairRows';
 import { baithakLayout } from '../decor/types/indian';
 import { getDecor } from '../decor/registry';
@@ -204,11 +206,9 @@ export function buildStops(items: SceneItem[], hall: HallSpec | null): Stop[] {
 /** What is in the design, for the summary card. */
 export function summarise(items: SceneItem[]) {
   const counts = new Map<string, number>();
-  let total = 0;
   for (const it of items) {
     const type = getDecor(it.typeId);
     if (!type) continue;
-    total += type.quote(it).reduce((s, q) => s + q.amount, 0);
     const group = type.category === 'Stages' ? 'Stage' : type.category === 'Seating' ? 'Seating' : 'Decor';
     const key = `${group}|${type.name}`;
     counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -217,5 +217,5 @@ export function summarise(items: SceneItem[]) {
     name: g,
     lines: [...counts].filter(([k]) => k.startsWith(`${g}|`)).map(([k, n]) => (n > 1 ? `${k.split('|')[1]} × ${n}` : k.split('|')[1])),
   }));
-  return { groups: groups.filter((g) => g.lines.length), seats: seatPositions(items).length, total };
+  return { groups: groups.filter((g) => g.lines.length), seats: seatPositions(items).length, total: totalOf(items, currentPrices().rates) };
 }

@@ -8,19 +8,25 @@ import { Planner, usePlanner } from './planner/Planner';
 import { isPreview, useEditor } from './scene/store';
 import { useScan } from './scan/scanStore';
 import { useUi } from './ui';
-import { useAccount } from './account/store';
+import { restoreSession, useAccount } from './account/store';
+import { PriceList } from './pricing/PriceList';
+import { QuoteSheet } from './pricing/QuoteSheet';
+import { usePricing } from './pricing/store';
 
 export default function App() {
   const presenting = useEditor((s) => s.viewMode === 'present');
   const selected = useEditor((s) => s.selectedId !== null);
   const panel = useUi((s) => s.panel);
   const list = useUi((s) => s.list);
+  const pricing = usePricing((s) => s.view);
+
+  useEffect(() => void restoreSession(), []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') && (el as HTMLInputElement).type !== 'range') return;
-      if (usePlanner.getState().open || useAccount.getState().open) return; // the planner is in front; design shortcuts wait
+      if (usePlanner.getState().open || useAccount.getState().open || usePricing.getState().view) return; // the planner is in front; design shortcuts wait
       const st = useEditor.getState();
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === 'z') {
@@ -61,6 +67,8 @@ export default function App() {
       {!presenting && (selected || list) && <Inspector />}
       {!presenting && <Planner />}
       {!presenting && <Projects />}
+      {!presenting && pricing === 'list' && <PriceList />}
+      {!presenting && pricing === 'quote' && <QuoteSheet />}
     </div>
   );
 }

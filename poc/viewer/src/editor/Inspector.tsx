@@ -1,5 +1,8 @@
 import { getDecor, type ParamSpec } from '../decor/registry';
 import { money } from '../decor/util';
+import { openPriceList } from '../account/store';
+import { quoteLines, totals } from '../pricing/rates';
+import { currentPrices, usePricing } from '../pricing/store';
 import { useEditor } from '../scene/store';
 import { seatPositions } from '../present/stops';
 import { useUi } from '../ui';
@@ -61,12 +64,10 @@ export function Inspector() {
   const item = items.find((i) => i.id === selectedId);
   const type = item ? getDecor(item.typeId) : undefined;
 
-  const quotes = items.map((i) => {
-    const t = getDecor(i.typeId);
-    const lines = t ? t.quote(i) : [];
-    return { item: i, type: t, lines, total: lines.reduce((s, l) => s + l.amount, 0) };
-  });
-  const grand = quotes.reduce((s, q) => s + q.total, 0);
+  const saved = usePricing((s) => s.saved);
+  const { rates } = currentPrices(saved);
+  const lines = quoteLines(items, rates);
+  const grand = totals(lines, 0).subtotal;
 
   const seats = item ? 0 : seatPositions(items).length;
   const close = () => (select(null), useUi.getState().set({ list: false }));
@@ -132,20 +133,24 @@ export function Inspector() {
       ) : (
         <>
           {seats > 0 && <p className="muted">Chairs in the design: {seats}</p>}
-          <h3>Estimate (demo prices)</h3>
-      {quotes.length === 0 && <p className="muted">Nothing placed yet.</p>}
-      <ul className="quote">
-        {quotes.map((q) => (
-          <li key={q.item.id} className={q.item.id === selectedId ? 'on' : ''} onClick={() => select(q.item.id)}>
-            <span>{q.type?.name ?? q.item.typeId}</span>
-            <span>{money(q.total)}</span>
-          </li>
-        ))}
-      </ul>
-      <div className="total">
-        <span>Total</span>
-        <strong>{money(grand)}</strong>
-      </div>
+          <h3>Estimate{saved ? '' : ' (sample prices)'}</h3>
+          {lines.length === 0 && <p className="muted">Nothing placed yet.</p>}
+          <ul className="quote">
+            {lines.map((l) => (
+              <li key={l.key} onClick={() => select(items.find((i) => i.typeId === l.key)?.id ?? null)}>
+                <span>{l.name}{l.qty !== 1 && ` × ${l.qty}${l.unit === 'metre' ? ' m' : l.unit === 'sq m' ? ' sq m' : ''}`}</span>
+                <span>{money(l.amount)}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="total">
+            <span>Total before GST</span>
+            <strong>{money(grand)}</strong>
+          </div>
+          <div className="row">
+            <button onClick={() => usePricing.setState({ view: 'quote' })} disabled={!lines.length}>Make quote</button>
+            <button onClick={() => openPriceList()}>Price list</button>
+          </div>
         </>
       )}
     </aside>

@@ -7,7 +7,8 @@ import { openSampleHall } from '../planner/sample';
 import { summarise } from '../present/stops';
 import { money } from '../decor/util';
 import { useUi } from '../ui';
-import { leaveProject, showProjects, useAccount } from '../account/store';
+import { usePricing } from '../pricing/store';
+import { leaveProject, openPriceList, showProjects, useAccount } from '../account/store';
 
 // Only what a manager reaches for all the time is on the bar; the rest is behind "More".
 export function Toolbar() {
@@ -21,7 +22,8 @@ export function Toolbar() {
   const project = useAccount((s) => s.current);
   const st = useEditor.getState;
   const fileRef = useRef<HTMLInputElement>(null);
-  const total = useMemo(() => summarise(items).total, [items]);
+  const prices = usePricing((s) => s.saved);
+  const total = useMemo(() => summarise(items).total, [items, prices]);
 
   const save = () => {
     const blob = new Blob([JSON.stringify(st().toDoc(), null, 2)], { type: 'application/json' });
@@ -54,7 +56,7 @@ export function Toolbar() {
     <header className="toolbar">
       <strong className="brand">Venue designer <em>PoC</em></strong>
 
-      <button className="plan-event" onClick={() => usePlanner.getState().set({ open: true })}>✨ Plan an event</button>
+      <button className="plan-event" onClick={() => (useAccount.setState({ open: false }), usePricing.setState({ view: null }), usePlanner.getState().set({ open: true }))}>✨ Plan an event</button>
       <button className="preview-btn" onClick={startPreview} title="See the whole arrangement, step by step">▶ Preview</button>
 
       <span className="gap" />
@@ -70,7 +72,7 @@ export function Toolbar() {
         <button className={viewMode === 'plan' ? 'on' : ''} onClick={() => st().setViewMode('plan')}>Plan</button>
       </div>
       {items.length > 0 && (
-        <button className={ui.list ? 'on' : ''} onClick={() => (st().select(null), ui.set({ list: !ui.list }))} title="Everything placed, with prices (demo)">
+        <button className={ui.list ? 'on' : ''} onClick={() => (st().select(null), ui.set({ list: !ui.list }))} title="Everything placed, with prices">
           {money(total)}
         </button>
       )}
@@ -82,6 +84,7 @@ export function Toolbar() {
             <button onClick={() => (save(), close())}>Save design</button>
             <button onClick={() => fileRef.current?.click()}>Open design…</button>
             <button onClick={() => (close(), sample())}>Open sample hall</button>
+            <button onClick={() => (close(), openPriceList())}>Price list</button>
             <button className="danger" onClick={() => items.length && confirm('Remove everything you placed?') && (st().clear(), close())}>Clear design</button>
             <label className="inline">
               Snap to a grid of

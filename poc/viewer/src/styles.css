@@ -217,3 +217,36 @@ button.plan-event:hover:not(:disabled) { background: #6ab4ff; }
 .projects ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .projects li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
 .projects li.on { border-color: var(--accent); }
+
+/* ---------- price list and quotation ---------- */
+.projects fieldset { border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 6px; margin: 0; }
+.projects legend { color: var(--muted); }
+.projects label.rate { grid-template-columns: minmax(0, 1fr) 90px 62px; align-items: center; gap: 6px; color: var(--text); }
+.projects .save-bar { position: sticky; bottom: -12px; display: grid; gap: 6px; padding: 8px 0 12px; background: var(--panel); }
+.projects .save-bar p { margin: 0; }
+.quote-screen { position: fixed; inset: 0; z-index: 60; overflow: auto; padding: 16px; background: rgba(10,12,16,0.92); }
+.quote-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 720px; margin: 0 auto 12px; }
+.quote-actions span { color: var(--muted); }
+.quote-sheet { max-width: 720px; margin: 0 auto; padding: 32px; background: #fff; color: #1a1a1a; border-radius: 4px; line-height: 1.5; }
+.quote-sheet header { display: flex; justify-content: space-between; gap: 16px; border-bottom: 2px solid #1a1a1a; margin-bottom: 14px; }
+.quote-sheet header div:last-child { text-align: right; }
+.quote-sheet h1 { font-size: 22px; margin: 0; }
+.quote-sheet h2 { font-size: 16px; margin: 0; text-transform: uppercase; letter-spacing: 0.08em; }
+.quote-sheet table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+.quote-sheet th, .quote-sheet td { text-align: right; padding: 6px 4px; border-bottom: 1px solid #ddd; font-variant-numeric: tabular-nums; }
+.quote-sheet th:first-child, .quote-sheet td:first-child { text-align: left; }
+.quote-sheet thead { display: table-header-group; }
+.quote-sheet tr { break-inside: avoid; }
+.quote-sheet tfoot { display: table-row-group; }
+.quote-sheet .grand td { font-weight: 700; font-size: 15px; border-bottom: 2px solid #1a1a1a; }
+.quote-sheet .sample { color: #a33; font-weight: 600; }
+.quote-sheet .terms { color: #555; margin-top: 16px; }
+@media print {
+  @page { margin: 12mm; }
+  :root { color-scheme: light; }
+  html, body { height: auto; background: #fff; }
+  body:has(> .quote-screen) > :not(.quote-screen) { display: none !important; }
+  .quote-screen { position: static; overflow: visible; padding: 0; background: none; }
+  .quote-actions { display: none; }
+  .quote-sheet { max-width: none; padding: 0; }
+}

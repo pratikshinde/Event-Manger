@@ -41,6 +41,15 @@ Each company sees only its own projects. A save that would overwrite a newer one
 with a project yet, and there is no password reset. `docs/saas-plan.md` proposes NestJS, Postgres and a bought sign-in
 service; this simpler server needs no paid account and is meant for the pilot.
 
+## Price list and quote
+
+Prices are in rupees. **More → Price list** holds one rate for each kind of item (per piece, metre, square metre or
+chair), the GST percentage, and the business name, phone and terms printed on quotes. Signed in, it is saved for the
+company; signed out, in that browser only. The starting rates are made-up samples: replace them before quoting.
+
+Click the total in the top bar, then **Make quote**, then **Save as PDF** (the browser's print window). The quote lists
+each kind of item with quantity, rate and amount, then GST and the total. Transport and labour are not included.
+
 ## What the manager can do
 
 1. **Pick the venue.** Build the real hall from its measurements (see "Hall from measurements"). Until then a demo
@@ -73,7 +82,7 @@ service; this simpler server needs no paid account and is meant for the pilot.
 6. **Preview** (top bar). The editing tools disappear and the camera shows the arrangement on its own, with captions:
    the whole hall, the floor plan with measurements, arrival, walking in, the stage, a guest's view, the view from the
    stage and the photo spot (only the views the design has something for). Play, pause, step or jump to a view; arrow
-   keys and space work too; Esc leaves. A card lists the chairs, stage, decor and demo price, and the price or the whole
+   keys and space work too; Esc leaves. A card lists the chairs, stage, decor and estimate, and the price or the whole
    card can be hidden.
 7. **Undo, autosave, save and open** a design as JSON (items, saved views and entrance are all kept).
 

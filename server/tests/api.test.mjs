@@ -84,6 +84,16 @@ test('one company cannot see, change or delete the work of another', async () =>
   assert.equal((await a('GET', '/api/projects')).projects.length, 1);
 });
 
+test('each company has its own price list', async () => {
+  const prices = { rates: { chair: 30, stage: 900 }, gst: 18, business: 'A Events', phone: '', terms: '' };
+  assert.equal((await a('PUT', '/api/prices', { prices })).status, 200);
+  assert.deepEqual((await a('GET', '/api/prices')).prices, prices);
+  assert.equal((await b('GET', '/api/prices')).prices, null);
+  assert.equal((await browser()('GET', '/api/prices')).status, 401);
+  assert.equal((await a('PUT', '/api/prices', { prices: { ...prices, rates: { chair: -1 } } })).status, 400);
+  assert.equal((await a('PUT', '/api/prices', { prices: { ...prices, gst: 90 } })).status, 400);
+});
+
 test('requests made by other websites are refused', async () => {
   const r = await a('POST', '/api/projects', { name: 'x', doc }, { Origin: 'https://elsewhere.example' });
   assert.equal(r.status, 403);

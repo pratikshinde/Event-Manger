@@ -63,6 +63,22 @@ const design = (doc) => {
   return JSON.stringify(doc);
 };
 
+/** A company's price list: a rate in rupees for each item, the GST rate, and what heads its quotes. */
+const priceList = (p) => {
+  const bad = new HttpError(400, 'That price list could not be read.');
+  if (!p || typeof p !== 'object' || !p.rates || typeof p.rates !== 'object') throw bad;
+  const rates = Object.entries(p.rates);
+  if (rates.length > 500 || rates.some(([k, v]) => !/^\w{1,60}$/.test(k) || !Number.isFinite(v) || v < 0 || v > 1e8)) throw bad;
+  if (!Number.isFinite(p.gst) || p.gst < 0 || p.gst > 50) throw new HttpError(400, 'GST must be between 0 and 50 percent.');
+  return JSON.stringify({
+    rates: Object.fromEntries(rates),
+    gst: p.gst,
+    business: text(p.business, 'Business name', 120, { optional: true }),
+    phone: text(p.phone, 'Phone', 60, { optional: true }),
+    terms: text(p.terms, 'Terms', 1000, { optional: true }),
+  });
+};
+
 /**
  * @param db an open database
  * @param signupCode if set, a new company account needs this code
@@ -143,6 +159,22 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
       endSession(db, cookie(req, COOKIE));
       setCookie(res, '', 0);
       return {};
+    }
+
+    if (path === '/api/prices') {
+      if (!user) throw new HttpError(401, 'Sign in first.');
+      if (method === 'GET') {
+        const row = db.prepare('SELECT data FROM price_lists WHERE org_id = ?').get(user.orgId);
+        return { prices: row ? JSON.parse(row.data) : null };
+      }
+      if (method === 'PUT') {
+        const data = priceList((await readJson(req)).prices);
+        db.prepare(
+          'INSERT INTO price_lists (org_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT (org_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at',
+        ).run(user.orgId, data, new Date().toISOString());
+        return { prices: JSON.parse(data) };
+      }
+      throw new HttpError(405, 'Not allowed.');
     }
 
     const project = /^\/api\/projects(?:\/([\w-]+))?$/.exec(path);

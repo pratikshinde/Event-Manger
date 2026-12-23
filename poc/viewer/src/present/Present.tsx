@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { create } from 'zustand';
 import { useEditor } from '../scene/store';
 import { money } from '../decor/util';
+import { usePricing } from '../pricing/store';
 import { useUi } from '../ui';
 import { buildStops, summarise, type Stop } from './stops';
 import { saveVideo, useRecorder } from './record';
@@ -121,7 +122,8 @@ export function PresentOverlay() {
   const hasTour = useEditor((s) => !!s.hall?.model?.tour?.length);
   const details = usePresent((p) => p.details);
   const [price, setPrice] = useState(true);
-  const sum = useMemo(() => summarise(items), [items]);
+  const prices = usePricing((s) => s.saved);
+  const sum = useMemo(() => summarise(items), [items, prices]);
   const recordError = useRecorder((r) => r.error);
   const s = stops[i];
 

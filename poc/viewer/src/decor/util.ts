@@ -3,9 +3,9 @@ import type { SceneItem } from '../scene/schema';
 export const num = (item: SceneItem, key: string) => Number(item.params[key]);
 export const str = (item: SceneItem, key: string) => String(item.params[key]);
 
-// Demo currency. Real prices will come from each manager's own price list.
+/** Rupees, grouped the Indian way (₹1,25,000). The rates come from the price list (src/pricing). */
 export const money = (n: number) =>
-  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n);
+  new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(n);
 
 /** Small deterministic random generator, so a saved design always rebuilds identically. */
 export function rng(seed: string) {

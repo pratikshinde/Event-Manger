@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { useEditor } from '../scene/store';
 import { useScan } from '../scan/scanStore';
-import { getDecor } from '../decor/registry';
 import { money } from '../decor/util';
+import { totalOf } from '../pricing/rates';
+import { currentPrices } from '../pricing/store';
 import { THEMES, USUAL, generatePlan, type Answers, type EventType, type Plan, type Seating, type StageType, type ThemeName } from './generate';
 import { planFromBrief } from './brief';
 import { capital, hallBearing, opposite, wallDirection, type Direction } from '../venue/compass';
@@ -267,14 +268,7 @@ function MessageQuestion({ event, onPick }: { event: EventType; onPick: (v: stri
   );
 }
 
-function estimate(plan: Plan) {
-  let total = 0;
-  for (const it of plan.items) {
-    const type = getDecor(it.typeId);
-    if (type) total += type.quote({ ...it, params: { ...Object.fromEntries(type.params.map((p) => [p.key, p.default])), ...it.params } }).reduce((s, q) => s + q.amount, 0);
-  }
-  return total;
-}
+const estimate = (plan: Plan) => totalOf(plan.items, currentPrices().rates);
 
 export function Planner() {
   const { open, answers, set } = usePlanner();
@@ -391,7 +385,7 @@ export function Planner() {
         ) : done ? (
           <div className="turn">
             <p className="ask">
-              Done. I placed {done.items.length} items{done.seats > 0 ? ` with ${answers.seating === 'standing' ? 'standing tables for' : 'seats for'} ${done.seats}` : ''}. Estimate {money(estimate(done))} (demo prices).
+              Done. I placed {done.items.length} items{done.seats > 0 ? ` with ${answers.seating === 'standing' ? 'standing tables for' : 'seats for'} ${done.seats}` : ''}. Estimate {money(estimate(done))} (before GST).
             </p>
             {done.notes.map((n) => (
               <p key={n} className="warn">{n}</p>
