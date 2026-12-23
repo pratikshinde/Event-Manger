@@ -19,6 +19,28 @@ npm run build
 
 GitHub runs the tests and the build on every push to `main` and on pull requests (`.github/workflows/ci.yml`).
 
+## Accounts and saved projects (server)
+
+Version 2 adds a small server, in `server/`: company accounts, sign-in and saved projects. It needs Node 24 and no
+packages; the database is one SQLite file, `server/data/venue3d.db`. **Back that file up**: it holds all the accounts
+and designs, and it is not in git.
+
+To try it while developing, start it in a second window, then use **Projects** in the app:
+
+```powershell
+cd 3d-event-platform/server
+npm start          # API on http://127.0.0.1:8787
+npm test
+```
+
+To run it as one web address, build the app first (`npm run build` in `poc/viewer`); the server then serves the app and
+the API together on port 8787. To open it to other computers it must be behind https. Set `HOST`, `SIGNUP_CODE` (the
+invite code a new company needs) and `SECURE_COOKIE=1`: the settings are listed at the top of `server/src/main.mjs`.
+
+Each company sees only its own projects. A save that would overwrite a newer one is refused. Room scans are not saved
+with a project yet, and there is no password reset. `docs/saas-plan.md` proposes NestJS, Postgres and a bought sign-in
+service; this simpler server needs no paid account and is meant for the pilot.
+
 ## What the manager can do
 
 1. **Pick the venue.** Build the real hall from its measurements (see "Hall from measurements"). Until then a demo

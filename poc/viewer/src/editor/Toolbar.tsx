@@ -7,6 +7,7 @@ import { openSampleHall } from '../planner/sample';
 import { summarise } from '../present/stops';
 import { money } from '../decor/util';
 import { useUi } from '../ui';
+import { leaveProject, showProjects, useAccount } from '../account/store';
 
 // Only what a manager reaches for all the time is on the bar; the rest is behind "More".
 export function Toolbar() {
@@ -17,6 +18,7 @@ export function Toolbar() {
   const snap = useEditor((s) => s.snap);
   const showPerson = useEditor((s) => s.showPerson);
   const ui = useUi();
+  const project = useAccount((s) => s.current);
   const st = useEditor.getState;
   const fileRef = useRef<HTMLInputElement>(null);
   const total = useMemo(() => summarise(items).total, [items]);
@@ -33,6 +35,7 @@ export function Toolbar() {
   const load = async (file: File) => {
     try {
       const dropped = st().load(JSON.parse(await file.text()));
+      leaveProject();
       if (dropped) alert(`${dropped} item(s) used an unknown decor type and were skipped.`);
     } catch {
       alert('That file is not a valid design.');
@@ -44,6 +47,7 @@ export function Toolbar() {
     if ((placed.length || hall) && !confirm('Open the sample hall? It replaces what is on screen, so save your design first if you want to keep it.')) return;
     const error = openSampleHall();
     if (error) alert(error);
+    else leaveProject();
   };
 
   return (
@@ -56,6 +60,8 @@ export function Toolbar() {
       <span className="gap" />
       <button className={ui.panel === 'add' ? 'on' : ''} onClick={() => ui.toggle('add')}>+ Add items</button>
       <button className={ui.panel === 'hall' ? 'on' : ''} onClick={() => ui.toggle('hall')}>Hall</button>
+
+      <button onClick={showProjects} title={project ? `Project: ${project.name}` : 'Sign in, save and open projects'}>Projects</button>
 
       <span className="spacer" />
 

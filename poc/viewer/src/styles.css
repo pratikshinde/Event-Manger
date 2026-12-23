@@ -202,3 +202,18 @@ button.plan-event:hover:not(:disabled) { background: #6ab4ff; }
 .compass-face { width: 56px; height: 56px; padding: 3px; border-radius: 50%; background: rgba(22,24,29,0.9); border: 1px solid var(--line); display: grid; place-items: center; }
 .compass-panel { width: 240px; }
 .compass ~ .stats, .stats { top: 76px; }
+
+/* ---------- my projects (accounts and saved work) ---------- */
+@media (max-width: 900px) { .toolbar { gap: 5px; padding: 0 8px; } .toolbar .gap { display: none; } .toolbar button { padding: 5px 7px; } }
+.projects header { justify-content: space-between; }
+.projects form { display: grid; gap: 8px; margin: 8px 0; }
+.projects label { display: grid; gap: 3px; color: var(--muted); }
+.projects input { font: inherit; color: var(--text); background: #262a32; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; min-width: 0; }
+.projects button.main { background: var(--accent); border-color: var(--accent); color: #06131f; font-weight: 600; }
+.projects button.link { background: none; border: 0; color: var(--accent); }
+.projects .who { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.projects .who span, .projects li span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.projects small { color: var(--muted); font-weight: 400; }
+.projects ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.projects li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.projects li.on { border-color: var(--accent); }

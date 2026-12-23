@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { Projects } from './account/Projects';
 import { Inspector } from './editor/Inspector';
 import { Palette } from './editor/Palette';
 import { Toolbar } from './editor/Toolbar';
@@ -7,6 +8,7 @@ import { Planner, usePlanner } from './planner/Planner';
 import { isPreview, useEditor } from './scene/store';
 import { useScan } from './scan/scanStore';
 import { useUi } from './ui';
+import { useAccount } from './account/store';
 
 export default function App() {
   const presenting = useEditor((s) => s.viewMode === 'present');
@@ -18,7 +20,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') && (el as HTMLInputElement).type !== 'range') return;
-      if (usePlanner.getState().open) return; // the planner is in front; design shortcuts wait
+      if (usePlanner.getState().open || useAccount.getState().open) return; // the planner is in front; design shortcuts wait
       const st = useEditor.getState();
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === 'z') {
@@ -58,6 +60,7 @@ export default function App() {
       <Viewport />
       {!presenting && (selected || list) && <Inspector />}
       {!presenting && <Planner />}
+      {!presenting && <Projects />}
     </div>
   );
 }

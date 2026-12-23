@@ -48,3 +48,9 @@ __pycache__/
 
 # Third-party code cloned by setup (MapAnything, Apache-2.0); fetched again with: git clone https://github.com/facebookresearch/map-anything ai/vendor/map-anything
 ai/vendor/
+
+# The database: customer data, never in git
+server/data/
+*.db
+*.db-shm
+*.db-wal
