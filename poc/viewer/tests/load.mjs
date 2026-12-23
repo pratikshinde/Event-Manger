@@ -1,4 +1,7 @@
 // Loads the app's own TypeScript into Node, using the Vite that already builds it: no extra test packages.
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after } from 'node:test';
 import { createServer } from 'vite';
@@ -20,7 +23,12 @@ export function fakeCanvas() {
 }
 
 export async function loader() {
-  const server = await createServer({ root, logLevel: 'error', appType: 'custom', server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } });
-  after(() => server.close());
+  // each test file runs in its own process: sharing one cache folder, they would overwrite each other's work in it
+  const cacheDir = join(tmpdir(), `venue3d-test-${process.pid}`);
+  const server = await createServer({ root, cacheDir, logLevel: 'error', appType: 'custom', server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } });
+  after(async () => {
+    await server.close();
+    await rm(cacheDir, { recursive: true, force: true }).catch(() => {});
+  });
   return (path) => server.ssrLoadModule(`/src/${path}`);
 }
