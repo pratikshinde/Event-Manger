@@ -3,6 +3,7 @@ import { useEditor } from '../scene/store';
 import { Pop } from './Pop';
 import { usePlanner } from '../planner/Planner';
 import { startPreview } from '../present/Present';
+import { openSampleHall } from '../planner/sample';
 import { summarise } from '../present/stops';
 import { money } from '../decor/util';
 import { useUi } from '../ui';
@@ -38,6 +39,13 @@ export function Toolbar() {
     }
   };
 
+  const sample = () => {
+    const { items: placed, hall } = st();
+    if ((placed.length || hall) && !confirm('Open the sample hall? It replaces what is on screen, so save your design first if you want to keep it.')) return;
+    const error = openSampleHall();
+    if (error) alert(error);
+  };
+
   return (
     <header className="toolbar">
       <strong className="brand">Venue designer <em>PoC</em></strong>
@@ -67,6 +75,7 @@ export function Toolbar() {
           <>
             <button onClick={() => (save(), close())}>Save design</button>
             <button onClick={() => fileRef.current?.click()}>Open design…</button>
+            <button onClick={() => (close(), sample())}>Open sample hall</button>
             <button className="danger" onClick={() => items.length && confirm('Remove everything you placed?') && (st().clear(), close())}>Clear design</button>
             <label className="inline">
               Snap to a grid of

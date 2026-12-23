@@ -2,7 +2,6 @@ import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState, type DragEv
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { OrbitControls, OrthographicCamera, PerspectiveCamera, TransformControls } from '@react-three/drei';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { isPreview, homePose, useEditor } from '../scene/store';
 import { defaultParams, getDecor } from '../decor/registry';
 import type { SceneItem } from '../scene/schema';
@@ -15,7 +14,7 @@ import { PresentOverlay, PresentRunner } from '../present/Present';
 import { RecordFrames, RecordOverlay, useRecorder } from '../present/record';
 import { usePlanner } from '../planner/Planner';
 import { useUi } from '../ui';
-import { Effects, SceneLights } from './Lighting';
+import { Effects, SceneLights, studioEnvironment } from './Lighting';
 import { planToWorld, stageRect } from '../venue/hall';
 // Spark (the splat renderer) is big, so it is only fetched once a scan is opened.
 const ScanLayer = lazy(() => import('../scan/ScanLayer').then((m) => ({ default: m.ScanLayer })));
@@ -176,11 +175,11 @@ function Environ() {
   const { gl, scene } = useThree();
   const evening = useUi((s) => s.light === 'evening');
   useEffect(() => {
-    scene.environmentIntensity = evening ? 0.17 : 0.42;
+    scene.environmentIntensity = evening ? 0.26 : 0.45;
   }, [scene, evening]);
   useEffect(() => {
     const pm = new THREE.PMREMGenerator(gl);
-    const env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    const env = pm.fromScene(studioEnvironment(), 0.02).texture;
     scene.environment = env;
     return () => {
       scene.environment = null;

@@ -341,7 +341,7 @@ function material() {
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-function Kind({ kind, items, colors }: { kind: BloomKind; items: Bloom[]; colors: string }) {
+function Kind({ kind, items, colors, small }: { kind: BloomKind; items: Bloom[]; colors: string; small?: boolean }) {
   const ref = useRef<THREE.InstancedMesh>(null!);
   useLayoutEffect(() => {
     const m = ref.current;
@@ -367,10 +367,32 @@ function Kind({ kind, items, colors }: { kind: BloomKind; items: Bloom[]; colors
     m.computeBoundingSphere();
     m.computeBoundingBox();
   }, [items, colors, kind]);
-  return <instancedMesh key={items.length} ref={ref} args={[geometry(kind, items[0].r < SMALL), material(), items.length]} castShadow={kind === 'leaf'} />;
+  return <instancedMesh key={items.length} ref={ref} args={[geometry(kind, small || items[0].r < SMALL), material(), items.length]} castShadow={kind === 'leaf'} />;
+}
+
+/** A florist packs small heads into the gaps between the big ones. These are only for looks: nothing is priced. */
+function fillers(blooms: Bloom[]): Bloom[] {
+  const rand = rng('fill' + blooms.length);
+  const out: Bloom[] = [];
+  const n = new THREE.Vector3();
+  const side = new THREE.Vector3();
+  for (const b of blooms) {
+    if (b.kind === 'leaf' || b.kind === 'filler' || b.r < 0.05) continue;
+    n.set(...(b.n ?? [0, 1, 0])).normalize();
+    side.set(rand() - 0.5, rand() - 0.5, rand() - 0.5).cross(n).normalize().multiplyScalar(b.r * 0.95);
+    const back = b.r * 0.25;
+    out.push({ ...b, x: b.x + side.x - n.x * back, y: Math.max(b.r * 0.3, b.y + side.y - n.y * back), z: b.z + side.z - n.z * back, r: b.r * (0.5 + rand() * 0.2) });
+  }
+  return out;
 }
 
 export function Blooms({ blooms, colors }: { blooms: Bloom[]; colors: string[] }) {
+  const extra = useMemo(() => fillers(blooms), [blooms]);
+  const extraGroups = useMemo(() => {
+    const out = new Map<BloomKind, Bloom[]>();
+    for (const b of extra) out.set(b.kind, [...(out.get(b.kind) ?? []), b]);
+    return [...out];
+  }, [extra]);
   const groups = useMemo(() => {
     const out = new Map<BloomKind, Bloom[]>();
     for (const b of blooms) out.set(b.kind, [...(out.get(b.kind) ?? []), b]);
@@ -381,6 +403,9 @@ export function Blooms({ blooms, colors }: { blooms: Bloom[]; colors: string[] }
     <>
       {groups.map(([kind, items]) => (
         <Kind key={kind} kind={kind} items={items} colors={key} />
+      ))}
+      {extraGroups.map(([kind, items]) => (
+        <Kind key={'fill' + kind} kind={kind} items={items} colors={key} small />
       ))}
     </>
   );

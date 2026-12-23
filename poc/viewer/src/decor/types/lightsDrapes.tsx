@@ -92,10 +92,10 @@ function DrapeView({ item }: { item: SceneItem }) {
   return (
     <group>
       <mesh geometry={geo} position={[0, H / 2, 0]} castShadow receiveShadow>
-        <meshStandardMaterial color={str(item, 'color')} roughness={0.92} side={THREE.DoubleSide} />
+        <meshPhysicalMaterial color={str(item, 'color')} roughness={0.5} sheen={0.9} sheenRoughness={0.3} sheenColor="#fff2dc" side={THREE.DoubleSide} />
       </mesh>
       <mesh geometry={val} position={[0, H - 0.2, 0.02]} castShadow>
-        <meshStandardMaterial color={str(item, 'valance')} roughness={0.85} side={THREE.DoubleSide} />
+        <meshPhysicalMaterial color={str(item, 'valance')} roughness={0.45} sheen={0.9} sheenRoughness={0.3} sheenColor="#ffc9a0" side={THREE.DoubleSide} />
       </mesh>
       {[-L / 2 - 0.05, L / 2 + 0.05].map((x) => (
         <Cyl key={x} p={[x, (H + 0.1) / 2, 0]} r={0.03} h={H + 0.1} c="#8a8a8a" m={0.8} rough={0.3} />
@@ -173,4 +173,72 @@ registerDecor({
   },
   quote: (item) => [{ label: `LED uplighters x ${upl(item).length}`, amount: upl(item).length * 22 }],
   summary: (item) => `${upl(item).length} lights, ${item.span[0].toFixed(1)} m`,
+});
+
+// ---------- chandelier (point) ----------
+
+function chandelier(item: SceneItem) {
+  const H = num(item, 'height');
+  const R = num(item, 'size') / 2;
+  const tiers = [
+    { r: R, y: H, arms: 12 },
+    { r: R * 0.6, y: H + R * 0.55, arms: 8 },
+    { r: R * 0.3, y: H + R * 1.0, arms: 6 },
+  ];
+  const wire: number[] = [];
+  const bulbs: Pt[] = [];
+  const drops: Pt[] = [];
+  for (const t of tiers)
+    for (let i = 0; i < t.arms; i++) {
+      const a = (i / t.arms) * Math.PI * 2;
+      const at = (k: number): V3 => [Math.cos(a) * t.r * k, t.y, Math.sin(a) * t.r * k];
+      bulbs.push({ x: at(1)[0], y: t.y + 0.1, z: at(1)[2], r: 0.028, sy: 1.6 });
+      // strings of crystal beads swag from arm to arm
+      const b = ((i + 1) / t.arms) * Math.PI * 2;
+      for (let j = 1; j < 8; j++) {
+        const u = j / 8;
+        const ang = a + (b - a) * u;
+        drops.push({ x: Math.cos(ang) * t.r, y: t.y - R * 0.28 * 4 * u * (1 - u), z: Math.sin(ang) * t.r, r: 0.016 });
+      }
+      for (let j = 1; j <= 3; j++) drops.push({ x: at(1)[0], y: t.y - j * 0.05, z: at(1)[2], r: 0.012 + (j === 3 ? 0.012 : 0), sy: 1.5 });
+      wire.push(0, t.y + R * 0.25, 0, ...at(1));
+    }
+  return { H, R, tiers, wire, bulbs, drops };
+}
+
+registerDecor({
+  id: 'chandelier',
+  name: 'Chandelier',
+  category: 'Lights & Drapes',
+  blurb: 'Three gold tiers with crystal beads and warm candles',
+  hint: 'Click to place',
+  placement: 'point',
+  defaultSpan: [1.4, 1.4],
+  params: [pNum('height', 'Hanging height', 2.4, 7, 0.1, 3.6, ' m'), pNum('size', 'Width', 0.6, 2.4, 0.1, 1.3, ' m'), pColor('color', 'Metal', '#d9a63f')],
+  render: (item) => {
+    const { H, R, tiers, wire, bulbs, drops } = chandelier(item);
+    const c = str(item, 'color');
+    return (
+      <group>
+        <Cyl p={[0, H + R * 0.9, 0]} r={0.018} h={R * 2.2} c={c} m={0.9} rough={0.2} />
+        {tiers.map((t) => (
+          <mesh key={t.y} position={[0, t.y, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <torusGeometry args={[t.r, 0.022, 10, 48]} />
+            <meshStandardMaterial color={c} metalness={1} roughness={0.18} />
+          </mesh>
+        ))}
+        {tiers.map((t) =>
+          Array.from({ length: t.arms }, (_, i) => {
+            const a = (i / t.arms) * Math.PI * 2;
+            return <Cyl key={`${t.y}:${i}`} p={[Math.cos(a) * t.r, t.y + 0.04, Math.sin(a) * t.r]} r={0.02} rt={0.032} h={0.07} c={c} m={0.9} rough={0.2} seg={10} />;
+          }),
+        )}
+        <Lines pts={wire} color={c} />
+        <Mass pts={drops} colors={['#fff6e6']} rough={0.05} metal={0.6} low cast={false} />
+        <Mass pts={bulbs} colors={['#ffd9a0']} glow="#ffc978" low cast={false} />
+      </group>
+    );
+  },
+  quote: (item) => [{ label: 'Chandelier hire', amount: Math.round(90 + num(item, 'size') * 60) }],
+  summary: (item) => `${num(item, 'size').toFixed(1)} m wide, hung at ${num(item, 'height').toFixed(1)} m`,
 });

@@ -6,6 +6,14 @@ import { RoundedBox } from '@react-three/drei';
 
 export type V3 = [number, number, number];
 
+/** Gold drawn as polished metal, whatever each piece asked for: a brighter tone and a tight highlight. */
+function surface(c: string, r: number, m: number) {
+  const col = new THREE.Color(c);
+  const hsl = col.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
+  const gold = m >= 0.5 && hsl.h > 0.08 && hsl.h < 0.16 && hsl.s > 0.4 && hsl.l > 0.3 && hsl.l < 0.72;
+  return gold ? { color: col.multiplyScalar(1.3), roughness: Math.min(r, 0.22), metalness: 1 } : { color: col, roughness: r, metalness: m };
+}
+
 interface BoxProps {
   p?: V3;
   s: V3;
@@ -23,13 +31,13 @@ export function Box({ p = [0, 0, 0], s, c, r = 0.7, m = 0, e, ei = 1, cast = tru
   if (round)
     return (
       <RoundedBox args={s} radius={round} smoothness={3} position={p} rotation={rot} castShadow={cast} receiveShadow>
-        <meshStandardMaterial color={c} roughness={r} metalness={m} />
+        <meshStandardMaterial {...surface(c, r, m)} />
       </RoundedBox>
     );
   return (
     <mesh position={p} rotation={rot} castShadow={cast} receiveShadow>
       <boxGeometry args={s} />
-      <meshStandardMaterial color={c} roughness={r} metalness={m} emissive={e ?? '#000000'} emissiveIntensity={e ? ei : 0} />
+      <meshStandardMaterial {...surface(c, r, m)} emissive={e ?? '#000000'} emissiveIntensity={e ? ei : 0} />
     </mesh>
   );
 }
@@ -53,7 +61,7 @@ export function Cyl({ p = [0, 0, 0], r, rt, h, c, seg = 24, rough = 0.6, m = 0, 
   return (
     <mesh position={p} rotation={rot} castShadow={cast} receiveShadow>
       <cylinderGeometry args={[rt ?? r, r, h, seg]} />
-      <meshStandardMaterial color={c} roughness={rough} metalness={m} emissive={e ?? '#000000'} emissiveIntensity={e ? ei : 0} />
+      <meshStandardMaterial {...surface(c, rough, m)} emissive={e ?? '#000000'} emissiveIntensity={e ? ei : 0} />
     </mesh>
   );
 }
@@ -122,7 +130,7 @@ export function Mass({
       {unlit ? (
         <meshBasicMaterial transparent={opacity < 1} opacity={opacity} depthWrite={opacity >= 1} blending={additive ? THREE.AdditiveBlending : THREE.NormalBlending} />
       ) : (
-        <meshStandardMaterial roughness={rough} metalness={metal} emissive={glow ?? '#000000'} emissiveIntensity={glow ? 1.6 : 0} />
+        <meshStandardMaterial roughness={rough} metalness={metal} emissive={glow ?? '#000000'} emissiveIntensity={glow ? 1.9 : 0} />
       )}
     </instancedMesh>
   );

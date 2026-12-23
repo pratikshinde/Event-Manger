@@ -8,10 +8,10 @@ import { rng } from './util';
 // Building blocks for Indian decor: brass, clay, marigold, mango leaves, banana plants and hand-painted patterns.
 // Everything is generated here; there are no model or image files.
 
-const GOLD = '#c9a24d';
+const GOLD = '#e2b252';
 
 export function Brass({ color = GOLD }: { color?: string }) {
-  return <meshStandardMaterial color={color} metalness={0.88} roughness={0.26} side={THREE.DoubleSide} />;
+  return <meshStandardMaterial color={color} metalness={1} roughness={0.19} side={THREE.DoubleSide} />;
 }
 
 const lathes = new Map<string, THREE.LatheGeometry>();

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
@@ -12,6 +13,24 @@ import { frameRenderer, HALL } from './shared';
 
 // How the venue is lit, and the two things that make objects look like they belong in it: a soft shadow wherever
 // surfaces meet (ambient occlusion) and, in the evening, a glow around lamps and fairy lights.
+
+/** What shiny things reflect: a plain room, plus a few small warm lamps and soft boxes, so that gold, chrome and
+ *  balloons pick up bright points of light instead of a flat grey. */
+export function studioEnvironment() {
+  const room = new RoomEnvironment();
+  const panel = (w: number, h: number, pos: [number, number, number], color: string, power: number) => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(power), side: THREE.DoubleSide }));
+    mesh.position.set(...pos);
+    mesh.lookAt(0, 0, 0);
+    room.add(mesh);
+  };
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.3;
+    panel(0.5, 4, [Math.cos(a) * 9, 2.5, Math.sin(a) * 9], i % 2 ? '#ffd9a0' : '#fff6e8', 7);
+  }
+  panel(4, 2, [0, 9, 4], '#fff1da', 3);
+  return room;
+}
 
 /** Sun and sky by day; dim dusk plus warm stage lamps for the evening look. */
 export function SceneLights({ evening }: { evening: boolean }) {
@@ -40,9 +59,11 @@ export function SceneLights({ evening }: { evening: boolean }) {
         shadow-bias={-0.0004}
         shadow-normalBias={0.04}
       />
+      <primitive object={target} position={[sx, 1.2, sz]} />
+      {/* by day the stage still gets a warm lamp of its own, so it stands out as the centre of the event */}
+      {!evening && stage && <spotLight target={target} position={[sx, 6.5, sz + 7]} angle={0.55} penumbra={0.9} intensity={70} distance={24} decay={2} color="#ffd6a0" />}
       {evening && (
         <>
-          <primitive object={target} position={[sx, 1.2, sz]} />
           {[-1, 1].map((side) => (
             <spotLight key={side} target={target} position={[sx + side * 5, 6, sz + 6]} angle={0.62} penumbra={0.75} intensity={115} distance={28} decay={2} color={side < 0 ? '#ffd9a0' : '#ffc9a8'} />
           ))}
@@ -122,7 +143,10 @@ export function Effects({ evening }: { evening: boolean }) {
     fx.composer.render();
   }, [fx, get]);
 
-  fx.bloom.enabled = evening;
+  // lamps glow a lot in the evening and a little by day; only things brighter than the threshold glow at all
+  fx.bloom.strength = evening ? 0.24 : 0.16;
+  fx.bloom.radius = evening ? 0.18 : 0.15;
+  fx.bloom.threshold = evening ? 1.25 : 1.7;
   useEffect(() => {
     frameRenderer.fn = draw;
     return () => {
