@@ -6,6 +6,7 @@ import { money } from '../decor/util';
 import { totalOf } from '../pricing/rates';
 import { currentPrices } from '../pricing/store';
 import { THEMES, USUAL, generatePlan, type Answers, type EventType, type Plan, type Seating, type StageType, type ThemeName } from './generate';
+import { READY, themeAnswers, themeColours } from './themes';
 import { planFromBrief } from './brief';
 import { capital, hallBearing, opposite, wallDirection, type Direction } from '../venue/compass';
 import type { HallSpec } from '../venue/hall';
@@ -277,6 +278,10 @@ export function Planner() {
   const scanOn = useScan((s) => s.file !== null);
   const [done, setDone] = useState<Plan | null>(null);
   const [error, setError] = useState('');
+  const [ready, setReady] = useState<{ name: string; plan: Plan } | null>(null);
+  useEffect(() => {
+    if (!open) setReady(null); // next time, start from the themes again
+  }, [open]);
   const end = useRef<HTMLDivElement>(null);
 
   const next = ORDER.find((id) => needed(id, answers, hall) && answers[id] === undefined);
@@ -297,6 +302,20 @@ export function Planner() {
   }, [open, set]);
 
   if (!open) return null;
+
+  /** one click: build a ready theme in the hall that is open. A converted hall's scan stays in view. */
+  const applyTheme = (event: EventType, name: string) => {
+    if (itemCount && !confirm(`Use "${name}"? It replaces the ${itemCount} items now in the design. Undo brings them back.`)) return;
+    const plan = generatePlan(themeAnswers(event, hall), hall);
+    if ('error' in plan) return setError(plan.error);
+    if (plan.newHall) {
+      useScan.getState().remove();
+      useEditor.getState().setHall(plan.hall);
+    }
+    useEditor.getState().applyDesign(plan.items);
+    setError('');
+    setReady({ name, plan });
+  };
 
   const answer = <K extends Id>(id: K, value: Answers[K]) => {
     setDone(null);
@@ -369,6 +388,37 @@ export function Planner() {
         <button onClick={() => set({ open: false })} aria-label="Close planner">✕</button>
       </header>
       <div className="talk">
+        {ready ? (
+          <div className="turn">
+            <p className="ask">
+              {ready.name}: {ready.plan.items.length} items{ready.plan.seats > 0 && `, ${ready.plan.seats} seats`}. Estimate {money(estimate(ready.plan))} (before GST).
+            </p>
+            {ready.plan.notes.map((n) => (
+              <p key={n} className="warn">{n}</p>
+            ))}
+            <button className="next" onClick={() => set({ open: false })}>Edit the design</button>{' '}
+            <button onClick={() => setReady(null)}>Try another theme</button>
+          </div>
+        ) : (
+        <>
+        {asked.length === 0 && (
+          <div className="turn">
+            <p className="ask">Start from a ready theme{hall ? ` in ${hall.name ?? 'this hall'}` : ''}:</p>
+            <div className="chips">
+              {READY.map((r) => (
+                <button key={r.event} onClick={() => applyTheme(r.event, r.name)}>
+                  <span className="dots">
+                    {themeColours(r.event).map((c, i) => (
+                      <i key={i} style={{ background: c }} />
+                    ))}
+                  </span>
+                  {r.name}
+                </button>
+              ))}
+            </div>
+            <p className="muted">Or answer the questions to make your own.</p>
+          </div>
+        )}
         {asked.map((id) => (
           <div key={id} className="turn">
             <p className="ask">{QUESTION[id]}</p>
@@ -401,6 +451,8 @@ export function Planner() {
             <button className="next" onClick={build}>Generate design</button>
             {error && <p className="error">{error}</p>}
           </div>
+        )}
+        </>
         )}
         <div ref={end} />
       </div>

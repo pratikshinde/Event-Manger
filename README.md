@@ -103,6 +103,10 @@ under "More". Add `?stats` to the address to see frame rate and draw calls.
 
 ## Event decor planner
 
+**Ready themes** (top of the planner) dress the open hall in one click: mandap wedding, royal reception, engagement,
+haldi, mehendi, sangeet, birthday and corporate. Each is laid out afresh for the hall's size, plans for up to 100 guests
+and can be edited or undone. A loaded scan of the hall stays in view.
+
 "Plan an event" (top bar) asks one question at a time: event type, hall size (presets, typed measurements or the hall
 already built), stage type, seating style, number of guests, traditional Indian touches, flowers, lights, entrance,
 balloons, colour theme and the welcome sign text. Event types include Haldi, Mehendi and Sangeet; each one has its own
