@@ -37,8 +37,17 @@ SECONDS=0
 trim=()
 [[ "$start" != "0" ]] && trim+=(-ss "$start")
 [[ "$length" != "0" ]] && trim+=(-t "$length")
-if (( ${#trim[@]} )); then
-  ffmpeg -nostdin -loglevel error "${trim[@]}" -i "$video" -c:v libx264 -crf 12 -an "$W/clip.mp4"
+# a video filmed with the phone on its side, without saying so in the file, would give a model lying on its side
+turn=()
+case "${ROTATE:-}" in
+  "") ;;
+  left) turn=(-vf transpose=2) ;;
+  right) turn=(-vf transpose=1) ;;
+  half) turn=(-vf "hflip,vflip") ;;
+  *) echo "ROTATE must be left, right or half: $ROTATE"; exit 1 ;;
+esac
+if (( ${#trim[@]} + ${#turn[@]} )); then
+  ffmpeg -nostdin -loglevel error "${trim[@]}" -i "$video" "${turn[@]}" -c:v libx264 -crf 12 -an "$W/clip.mp4"
   video="$W/clip.mp4"
 fi
 

@@ -4,6 +4,7 @@
 #
 #   -Start, -Seconds   use only this part of the video (default: all of it)
 #   -Minutes           time budget; training is shortened if finding the camera positions runs long
+#   -Rotate            left, right or half: turn a video that was filmed sideways or upside down (left = anticlockwise)
 #   -CameraHeight      how high the camera was held, in metres (use the flying height for a drone)
 #   -Polish            the finished walk-through, about 40 min: sharper training, preview along the filmed path, blur
 #                      cleanup, a plain floor and walls. Writes <name>-final.venue.json and <name>-final.venue.splat.
@@ -19,6 +20,7 @@ param(
   [double]$Seconds = 0,
   [ValidateRange(12, 120)][int]$Minutes = 18,
   [double]$CameraHeight = 1.5,
+  [ValidateSet('left', 'right', 'half')][string]$Rotate,
   [switch]$Detail,
   [switch]$Polish,
   [switch]$NoWalls,
@@ -52,6 +54,7 @@ $bash = @(
   if ($LevelAisle) { 'export LEVEL_AISLE=1' }
   if ($Polish) { 'export POLISH=1' }
   if ($NoWalls) { 'export NO_WALLS=1' }
+  if ($Rotate) { "export ROTATE=$Rotate" }
   if ($Outside -eq 'recorded') { 'export OUTSIDE=outside-recorded' } elseif ($Outside) { 'export OUTSIDE=indoor-only' }
   "export DATA_OUT=$(ConvertTo-Quoted (ConvertTo-WslPath $out)) BUDGET_MIN=$Minutes CAMERA_HEIGHT=$(ConvertTo-Number $CameraHeight)"
   foreach ($k in 'MAX_FRAMES', 'MAX_STEPS', 'WIDTH') { $v = [Environment]::GetEnvironmentVariable($k); if ($v) { "export $k=$(ConvertTo-Quoted $v)" } }
