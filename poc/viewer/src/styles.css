@@ -149,6 +149,16 @@ button.plan-event:hover:not(:disabled) { background: #6ab4ff; }
 .planner .row .next { margin-top: 0; }
 .planner .say { flex: 1; min-width: 0; font: inherit; color: var(--text); background: #262a32; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
 .planner .mini { width: 74px; }
+.planner .from-video { display: inline-block; margin-top: 10px; padding: 7px 14px; border: 1px solid var(--accent); border-radius: 8px; cursor: pointer; }
+.planner .from-video:focus-within { outline: 2px solid var(--accent); }
+.planner .from-video input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.planner .review .field { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 6px 0; }
+.planner .review .field select, .planner .review .field input { width: 52%; font: inherit; color: var(--text); background: #262a32; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+.planner .review .group { margin: 10px 0 0; }
+.planner .review .group > span { display: block; margin-bottom: 4px; }
+.planner .review .chips button.on { border-color: var(--accent); background: #1f3b5c; }
+.planner .review .check { display: block; margin: 10px 0 4px; }
+.planner .heard { font-style: normal; font-size: 11px; color: #7ee0a1; }
 .planner .warn { color: #ffd166; margin: 0 0 8px; line-height: 1.45; }
 .dots { display: inline-flex; gap: 2px; }
 .dots i { width: 10px; height: 10px; border-radius: 50%; }

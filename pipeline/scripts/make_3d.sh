@@ -98,6 +98,9 @@ ns-eval --load-config "$config" --output-path "$W/eval.json" --render-output-pat
   echo "The quality check failed (the 3D model is fine): see $W/eval.log"
 echo
 python "$W/scripts/report.py" "$W" "$DATA_OUT" "$name" "$t_camera" "$t_train" "$SECONDS" "$steps"
+# the path and angles that were filmed, so a preview can repeat them
+python "$W/scripts/camera_tour.py" "$model" "$DATA_OUT/$name.venue.splat.json" "$DATA_OUT/$name.tour.json" 30 ||
+  echo "Could not work out the filmed path (the 3D model is fine)"
 if [[ "${DETAIL:-0}" == 1 ]]; then
   echo "=== native detail pass (outside the training budget) ==="
   python "$W/scripts/align_scan.py" --ply "$DATA_OUT/$name.ply" --model "$model" \

@@ -34,6 +34,7 @@ if __name__ == "__main__":
     ap.add_argument("video")
     ap.add_argument("--model", default="whisper-large-v3", help="speech model folder in models/")
     ap.add_argument("--language", help="for example kn or en, if it is detected wrongly")
+    ap.add_argument("--out", help="where to save the result; default: next to the video")
     args = ap.parse_args()
     video = pathlib.Path(args.video)
 
@@ -54,6 +55,6 @@ if __name__ == "__main__":
     unload_language_model()
 
     result = {"video": video.name, "seconds": round(len(audio) / transcribe.RATE, 1), "speechModel": args.model, "heard": heard, "english": english, "brief": brief}
-    out = video.parent / f"{video.stem}.result.json"
+    out = pathlib.Path(args.out) if args.out else video.parent / f"{video.stem}.result.json"
     out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"\nHeard ({result['seconds']} s):\n{heard['text']}\n\nIn English:\n{english['text']}\n\nUnderstood:\n{json.dumps(brief, ensure_ascii=False, indent=1)}\n\nSaved: {out}")

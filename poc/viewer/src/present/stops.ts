@@ -200,6 +200,21 @@ export function buildStops(items: SceneItem[], hall: HallSpec | null): Stop[] {
       look: [x, 1.3, z],
     });
   }
+  // the walk from the video comes last: it was filmed in an empty place, so it is not always a flattering view
+  const filmed = hall?.filmed;
+  if (filmed) {
+    stops.push({
+      title: 'As you filmed it',
+      text: 'The path and angles of your video',
+      secs: clamp(filmed.length / 8, 10, 30),
+      open: false,
+      from: filmed[0][0],
+      to: filmed[filmed.length - 1][0],
+      look: filmed[0][1],
+      lookTo: filmed[filmed.length - 1][1],
+      path: filmed,
+    });
+  }
   return stops;
 }
 

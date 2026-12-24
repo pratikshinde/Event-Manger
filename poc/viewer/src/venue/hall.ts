@@ -67,9 +67,12 @@ export interface HallSpec {
   pillarColor?: string;
   /** the real place built from shapes: drawn instead of the four plain walls */
   model?: SpaceModel;
+  /** [camera, looks at] points along the walk in the video the design was made from; the preview repeats it */
+  filmed?: [V3, V3][];
 }
 
 export type V2 = [number, number];
+type V3 = [number, number, number];
 
 export const wallLength = (h: HallSpec, w: WallName) => (w === 'entrance' || w === 'stage' ? h.size.width : h.size.length);
 
@@ -221,6 +224,11 @@ export function parseHall(input: unknown): Result {
   if (isColour(d.floorColor)) hall.floorColor = d.floorColor;
   if (isColour(d.pillarColor)) hall.pillarColor = d.pillarColor;
   if (d.model) hall.model = parseModel(d.model);
+  const point = (p: unknown) => Array.isArray(p) && p.length === 3 && p.every((v) => Number.isFinite(v));
+  if (Array.isArray(d.filmed)) {
+    const filmed = d.filmed.slice(0, 400).filter((s: unknown) => Array.isArray(s) && s.length === 2 && s.every(point));
+    if (filmed.length > 1) hall.filmed = filmed as [V3, V3][];
+  }
 
   return problems.length ? { error: problems.slice(0, 4).join(' ') } : { hall };
 }

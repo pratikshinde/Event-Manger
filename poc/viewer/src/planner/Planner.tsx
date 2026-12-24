@@ -7,7 +7,9 @@ import { totalOf } from '../pricing/rates';
 import { currentPrices } from '../pricing/store';
 import { THEMES, USUAL, generatePlan, type Answers, type EventType, type Plan, type Seating, type StageType, type ThemeName } from './generate';
 import { READY, themeAnswers, themeColours } from './themes';
-import { planFromBrief } from './brief';
+import { planFromBrief, type DesignBrief } from './brief';
+import { parseEventFile, pathInHall, type EventFile } from './eventFile';
+import { Review } from './Review';
 import { capital, hallBearing, opposite, wallDirection, type Direction } from '../venue/compass';
 import type { HallSpec } from '../venue/hall';
 
@@ -279,8 +281,12 @@ export function Planner() {
   const [done, setDone] = useState<Plan | null>(null);
   const [error, setError] = useState('');
   const [ready, setReady] = useState<{ name: string; plan: Plan } | null>(null);
+  const [video, setVideo] = useState<EventFile | null>(null);
   useEffect(() => {
-    if (!open) setReady(null); // next time, start from the themes again
+    if (!open) {
+      setReady(null); // next time, start from the themes again
+      setVideo(null);
+    }
   }, [open]);
   const end = useRef<HTMLDivElement>(null);
 
@@ -315,6 +321,33 @@ export function Planner() {
     useEditor.getState().applyDesign(plan.items);
     setError('');
     setReady({ name, plan });
+  };
+
+  const openVideoFile = async (file: File) => {
+    let data: unknown;
+    try {
+      data = JSON.parse(await file.text());
+    } catch {
+      data = null;
+    }
+    const read = parseEventFile(data);
+    if ('error' in read) return setError(read.error);
+    setError('');
+    setVideo(read);
+  };
+
+  /** the reviewed requirements become a design, from the same templates as everything else */
+  const buildFromVideo = (file: EventFile, brief: DesignBrief) => {
+    const plan = planFromBrief(brief, hall);
+    if ('error' in plan) return setError(plan.error);
+    if (itemCount && !confirm(`Build this design? It replaces the ${itemCount} items now in the design.`)) return;
+    if (scanOn) useScan.getState().remove();
+    const filmed = pathInHall(file.filmed, plan.hall);
+    useEditor.getState().setHall({ ...plan.hall, ...(filmed.length > 1 && { filmed }) });
+    useEditor.getState().applyDesign(plan.items);
+    setError('');
+    setVideo(null);
+    setReady({ name: file.name, plan });
   };
 
   const answer = <K extends Id>(id: K, value: Answers[K]) => {
@@ -399,6 +432,11 @@ export function Planner() {
             <button className="next" onClick={() => set({ open: false })}>Edit the design</button>{' '}
             <button onClick={() => setReady(null)}>Try another theme</button>
           </div>
+        ) : video ? (
+          <>
+            <Review file={video} onBuild={(brief) => buildFromVideo(video, brief)} onCancel={() => setVideo(null)} />
+            {error && <p className="error">{error}</p>}
+          </>
         ) : (
         <>
         {asked.length === 0 && (
@@ -416,6 +454,19 @@ export function Planner() {
                 </button>
               ))}
             </div>
+            <label className="from-video">
+              From a video…
+              <input
+                type="file"
+                accept=".json,application/json"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void openVideoFile(f);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+            {error && <p className="error">{error}</p>}
             <p className="muted">Or answer the questions to make your own.</p>
           </div>
         )}
