@@ -55,6 +55,18 @@ def pieces(audio: np.ndarray, longest: float = 12.0, shortest: float = 6.0):
     yield start / RATE, len(audio) / RATE, audio[start:]
 
 
+# the languages our managers speak. Left to choose from a hundred, short mixed speech is sometimes taken for another one.
+LANGUAGES = ("kn", "hi", "en")
+
+
+def spoken(model, features) -> str:
+    """Which of those languages a piece is in."""
+    start = torch.tensor([[model.generation_config.decoder_start_token_id]], device=features.device)
+    with torch.no_grad():
+        scores = model(input_features=features, decoder_input_ids=start).logits[0, -1]
+    return max(LANGUAGES, key=lambda code: float(scores[model.generation_config.lang_to_id[f"<|{code}|>"]]))
+
+
 def transcribe(model, processor, audio: np.ndarray, english: bool = False, language: str | None = None) -> dict:
     options = {"no_repeat_ngram_size": 4}
     if not model.kannada_only:
@@ -66,9 +78,12 @@ def transcribe(model, processor, audio: np.ndarray, english: bool = False, langu
         features = processor(samples, sampling_rate=RATE, return_tensors="pt").input_features.to("cuda", torch.float16)
         if not model.kannada_only:
             # the language has to be passed in: left to itself, generate() detects it but then ignores "translate"
-            options["language"] = language or processor.tokenizer.decode(model.detect_language(features)).strip("<|>")
+            options["language"] = language or spoken(model, features)
         ids = model.generate(features, **options)
-        parts.append({"from": round(start, 1), "to": round(end, 1), "text": processor.batch_decode(ids, skip_special_tokens=True)[0].strip()})
+        part = {"from": round(start, 1), "to": round(end, 1), "text": processor.batch_decode(ids, skip_special_tokens=True)[0].strip()}
+        if "language" in options:
+            part["language"] = options["language"]
+        parts.append(part)
     return {"text": " ".join(p["text"] for p in parts), "parts": parts}
 
 

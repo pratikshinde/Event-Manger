@@ -1,7 +1,7 @@
 """Turn a manager's words into a design brief with a local language model (through Ollama).
 
     python understand.py "Put the mandap on the west side"
-    python understand.py --eval          score the 20 sentences of docs/voice-test/answers.json
+    python understand.py --eval          score the sentences of docs/voice-test/answers.json
 
 The brief has the shape of poc/viewer/src/planner/brief.ts. The model only fills this form; it never places anything.
 """
@@ -63,7 +63,8 @@ SCHEMA = obj({
     "cateringSide": maybe(one_of(*DIRECTIONS)),
 })
 
-SYSTEM = f"""You fill in an event decoration brief from what an event manager says. They speak Kannada, English, or both mixed.
+SYSTEM = f"""You fill in an event decoration brief from what an event manager says. They speak Kannada, Hindi or English, often mixed in one sentence.
+Hindi direction words: uttar north, dakshin south, purab or poorv east, paschim west.
 
 Answer with every field, in the order below.
 
@@ -170,7 +171,7 @@ def evaluate():
         results.append({"id": c["id"], "language": c["language"], "seconds": round(time.time() - t, 1), "got": got, "right": right, "wrong": wrong, "added": added})
         print(f'{c["id"]:>2} {c["language"]:<8} {"ok " if not wrong and not added else "NO "} wrong={wrong} added={added} ({results[-1]["seconds"]}s)', flush=True)
     print()
-    for lang in ["English", "Kannada", "Mixed", None]:
+    for lang in ["English", "Kannada", "Hindi", "Mixed", None]:
         rows = [r for r in results if lang in (None, r["language"])]
         total = sum(len(r["right"]) + len(r["wrong"]) for r in rows)
         print(f'{lang or "All":<8} sentences fully right {sum(not r["wrong"] and not r["added"] for r in rows)}/{len(rows)}, '

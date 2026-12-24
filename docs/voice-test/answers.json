@@ -245,5 +245,113 @@
    ],
    "message": "Anu weds Ravi"
   }
+ },
+ {
+  "id": 21,
+  "language": "Hindi",
+  "say": "शादी का कार्यक्रम है, दो सौ लोग आएंगे। मंडप पश्चिम की तरफ लगाइए।",
+  "brief": {
+   "event": "Wedding",
+   "guests": 200,
+   "stage": {
+    "type": "mandap",
+    "wall": "west"
+   }
+  }
+ },
+ {
+  "id": 22,
+  "language": "Hindi",
+  "say": "हल्दी के लिए पचास लोग, सब नीचे बैठेंगे। फूलों का झूला उत्तर दिशा में रखना।",
+  "brief": {
+   "event": "Haldi",
+   "guests": 50,
+   "seating": "floor",
+   "stage": {
+    "type": "jhoola",
+    "wall": "north"
+   }
+  }
+ },
+ {
+  "id": 23,
+  "language": "Hindi",
+  "say": "दरवाज़े पर आम के पत्तों का तोरण, रंगोली और केले के पौधे चाहिए।",
+  "brief": {
+   "traditional": [
+    "toran",
+    "rangoli",
+    "banana"
+   ]
+  }
+ },
+ {
+  "id": 24,
+  "language": "Hindi",
+  "say": "जन्मदिन की पार्टी है, तीस बच्चे। पानी का इंतज़ाम पूरब की तरफ करना।",
+  "brief": {
+   "event": "Birthday",
+   "guests": 30,
+   "catering": [
+    "water"
+   ],
+   "cateringSide": "east"
+  }
+ },
+ {
+  "id": 25,
+  "language": "Mixed",
+  "say": "Reception है, 150 guests. Stage north side में लगाना, round tables चाहिए।",
+  "brief": {
+   "event": "Reception",
+   "guests": 150,
+   "stage": {
+    "wall": "north"
+   },
+   "seating": "round"
+  }
+ },
+ {
+  "id": 26,
+  "language": "Mixed",
+  "say": "Birthday party hai, 40 log aayenge. Stage east side mein rakhna aur balloon arch gate pe lagana.",
+  "brief": {
+   "event": "Birthday",
+   "guests": 40,
+   "stage": {
+    "wall": "east"
+   },
+   "balloons": [
+    "arch"
+   ]
+  }
+ },
+ {
+  "id": 27,
+  "language": "Mixed",
+  "say": "Entrance pe red carpet aur welcome board chahiye, fairy lights bhi lagana.",
+  "brief": {
+   "atEntrance": [
+    "carpet",
+    "sign"
+   ],
+   "lights": [
+    "fairy"
+   ]
+  }
+ },
+ {
+  "id": 28,
+  "language": "Mixed",
+  "say": "Engagement function, 100 log. Chairs line se lagao aur khana north-west side mein.",
+  "brief": {
+   "event": "Engagement",
+   "guests": 100,
+   "seating": "rows",
+   "catering": [
+    "counter"
+   ],
+   "cateringSide": "north-west"
+  }
  }
 ]

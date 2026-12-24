@@ -5,7 +5,7 @@
 #
 #   -Scan      reuse a room already converted (the name of its files in data\out) instead of converting again
 #   -NoScan    only the spoken requirements
-#   -Language  if the spoken language is detected wrongly
+#   -Language  kn, hi or en, if the spoken language is detected wrongly. Kannada, Hindi and English can be mixed.
 #
 # Writes data\out\<name>.event.json. In the app: Plan an event > From a video.
 # Needs ..\ai\.venv and ..\ai\ollama (see ..\ai\README.md), and for the room the WSL setup of make_3d.ps1.
@@ -14,7 +14,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Name,
   [ValidateSet('left', 'right', 'half')][string]$Rotate,
   [double]$Start = 0,
-  [string]$Language,
+  [ValidateSet('kn', 'hi', 'en')][string]$Language,
   [string]$Scan,
   [switch]$NoScan,
   [string]$Python = 'python'

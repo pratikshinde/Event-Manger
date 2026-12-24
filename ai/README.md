@@ -1,6 +1,6 @@
 # Local AI models (Phase 2: voice to design brief)
 
-Speech goes to text with a Whisper model, and the text goes to a design brief with a Qwen model. Both run on this PC.
+Kannada, Hindi and English are understood, also mixed. Speech goes to text with a Whisper model, and the text goes to a design brief with a Qwen model. Both run on this PC.
 The plan is in `../docs/ai-agent-plan.md`.
 
 The folders `.venv/`, `models/`, `ollama/` and `tmp/` are large and are not committed.
