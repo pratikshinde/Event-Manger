@@ -51,7 +51,7 @@ if __name__ == "__main__":
     gc.collect()
     torch.cuda.empty_cache()
 
-    brief = understand.understand(english["text"])
+    brief = understand.understand(english["text"], heard["text"])
     unload_language_model()
 
     result = {"video": video.name, "seconds": round(len(audio) / transcribe.RATE, 1), "speechModel": args.model, "heard": heard, "english": english, "brief": brief}

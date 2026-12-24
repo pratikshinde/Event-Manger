@@ -4,7 +4,18 @@ A CAD-style tool where an event manager takes a venue, lays out the whole event 
 and shows the customer what it will look like: from above, from every side, walking in through the entrance,
 or sitting in a guest's chair. Everything is built with free, open-source tools.
 
-This folder is a standalone project that happens to live inside the FCT repo. It can be moved to its own repo as is.
+The manager can also film the room and say what they want, in Kannada, Hindi or English. The system fills in the
+requirements, estimates the room and builds a first design to correct. See "From a narrated video to a design".
+
+This folder is a standalone project (its own git repository) that happens to sit inside the FCT repo's folder.
+
+| Folder | What is in it |
+|---|---|
+| `poc/viewer` | The app: editor, planner, preview, price list |
+| `server` | Accounts and saved projects |
+| `pipeline` | Video to 3D room, and video to event file (see `pipeline/README.md`) |
+| `ai` | Speech to text and text to requirements, on this PC (see `ai/README.md`) |
+| `docs` | Plans, requirements and test sentences |
 
 ## Run it
 
@@ -18,6 +29,41 @@ npm run build
 ```
 
 GitHub runs the tests and the build on every push to `main` and on pull requests (`.github/workflows/ci.yml`).
+
+## From a narrated video to a design
+
+Film the room on a phone and say what you want while filming: the event, number of guests, which side the stage, food
+and water go, decorations, and the welcome board. Say directions as north, south, east and west. Kannada, Hindi and
+English can be mixed in one sentence.
+
+```powershell
+cd 3d-event-platform/pipeline
+.\video_to_event.ps1 C:\videos\hall.mp4 -Name hall1
+```
+
+| Option | What it does |
+|---|---|
+| `-Rotate left` / `right` / `half` | Turns a video that was filmed sideways or upside down |
+| `-Start 2` | Skips the first seconds of the video for the 3D conversion |
+| `-Language kn` / `hi` / `en` | Sets the language if it is detected wrongly |
+| `-Scan <name>` | Reuses a room already converted instead of converting again |
+| `-NoScan` | Only listens; no 3D conversion |
+
+The result is `pipeline/data/out/hall1.event.json`. In the app: **Plan an event → From a video**. A review screen shows
+what was heard ("heard" marks what came from the speech). Correct it, check the room size, then **Build the design**. The
+design uses the ready-made decor, can be edited like any other, and its preview ends with **As you filmed it**.
+
+It runs on this PC and needs the setup in `ai/README.md` and, for the room, the WSL setup in `pipeline/README.md`.
+Converting a room took about 10 to 18 minutes on the RTX 5050 laptop. `pipeline/make_3d.ps1` converts a video to a 3D
+room on its own; the options are at the top of the file.
+
+**What to expect:**
+- Check the review screen. Speech is sometimes missed or added, mostly in Kannada. On the 28 typed test sentences in
+  `docs/voice-test/answers.json`, 19 came out fully right (Hindi 4 of 4, mixed 8 of 11, English 4 of 6, Kannada 3 of 7).
+- Hindi speech has only been tried with a computer voice, not yet with a real person.
+- The room size is an estimate. The app uses a height of at least 3 m.
+- The 3D conversion is an approximation, best where the camera looked. The design is built in the estimated room size;
+  it does not copy the real walls or furniture.
 
 ## Accounts and saved projects (server)
 
@@ -88,7 +134,8 @@ each kind of item with quantity, rate and amount, then GST and the total. Transp
    Entrance and "See through walls".
 6. **Preview** (top bar). The editing tools disappear and the camera shows the arrangement on its own, with captions:
    the whole hall, the floor plan with measurements, arrival, walking in, the stage, a guest's view, the view from the
-   stage and the photo spot (only the views the design has something for). Play, pause, step or jump to a view; arrow
+   stage and the photo spot (only the views the design has something for; a design made from a video also gets
+   the path as it was filmed). Play, pause, step or jump to a view; arrow
    keys and space work too; Esc leaves. A card lists the chairs, stage, decor and estimate, and the price or the whole
    card can be hidden.
 7. **Undo, autosave, save and open** a design as JSON (items, saved views and entrance are all kept).
@@ -106,7 +153,7 @@ under "More". Add `?stats` to the address to see frame rate and draw calls.
 - The main door's own wall is refused, and a hall with a built-in stage keeps it where it is.
 - For a new hall from the planner, the door is put opposite the stage.
 - A design brief (`src/planner/brief.ts`) takes the same request as data, e.g. mandap facing east, photo wall on the
-  north side. It is the input the voice agent will produce (see `docs/ai-agent-plan.md`).
+  north side. The speech step produces the same brief from a video (see `docs/ai-agent-plan.md`).
 
 ## Event decor planner
 
@@ -119,8 +166,8 @@ already built), stage type, seating style, number of guests, traditional Indian 
 balloons, colour theme and the welcome sign text. Event types include Haldi, Mehendi and Sangeet; each one has its own
 Indian starting choices pre-ticked, and most colour themes are Indian palettes. It then generates the whole design, which the manager edits like any other.
 
-- Rule-based, not a language model: free, no API key, the same answers give the same layout. An AI model could later
-  fill in the answers from a typed or spoken request.
+- The layout is rule-based, not a language model: free, no API key, the same answers give the same layout. A language
+  model on this PC is used only to fill in the answers from a spoken request.
 - Tells the manager how many guests fit before they choose, and says when something does not fit.
 - Keeps chairs out of walls, pillars and the stage, and photo walls away from doors.
 - Generating replaces the current design (Undo restores the items; a hall changed by the planner is not undone).
@@ -253,19 +300,24 @@ It then appears under its category tab, can be placed and styled, and is include
 
 For the full list of gaps and the plan to turn this into a SaaS product, see `docs/saas-plan.md`.
 
-- The video-to-3D pipeline as a running service (see `pipeline/README.md` for the plan; it has not been run).
-- Hiding decor behind real pillars: relies on splat draw order, not yet tried on a real scan. A proxy mesh is the fallback.
+- Video to design as an online service: it is a script run on this PC, and the event file is opened by hand. Users
+  cannot upload a video in the app.
+- Copying the real room's walls, doors and furniture from a video automatically. The room scan is not yet used as the
+  venue of the design built from the video.
+- Hosting: the server has not been deployed to a public address. No password reset, alerts or billing.
+- Room scans are not saved with a project; after a reload the scan is loaded again.
+- Hiding decor behind real pillars: relies on splat draw order, not yet tried on a real scan.
 - Light matching: decor is lit by its own lights; a scan has its light baked in, so they can look slightly different.
 - Walking with a scan only stops you at the scan's outer edge, not at its walls (a proxy mesh would fix this).
-- Keeping the scan file between page loads, uploading your own 3D models as decor, touch controls, accounts, a server,
-  real price lists, sharing links.
-- `architecture.md` and `implementation.md`: deliberately waiting for these PoC results, and they belong in this folder,
-  not the repo root (the root `implementation.md` is the FCT firmware project's).
+- Uploading your own 3D models as decor, touch controls for phones and tablets, sharing links.
+- `architecture.md` and `implementation.md` belong in this folder, not the repo root (the root `implementation.md` is the
+  FCT firmware project's).
 
 ## Notes and risks
 
-- **GPU:** this PC has an RTX 5050 laptop GPU with 8 GB of VRAM, enough to train a small scene. It is a new Blackwell card,
-  so Nerfstudio and gsplat may need current CUDA 12.8+ builds. Docker (GPU) is the plan, with Google Colab's free T4 as fallback.
+- **GPU:** the RTX 5050 laptop GPU (8 GB) runs the pipeline and the speech models, one after the other. A large hall has
+  not been tried.
+- **Disk:** one video conversion writes 1 to 4 GB under `pipeline/data` and the WSL disk.
 - **Python 3.14 and Windows:** too new for Nerfstudio. Run the pipeline in a container, not on the host.
 - **Licences:** use Nerfstudio or gsplat (Apache 2.0), not the original Inria Gaussian Splatting code (non-commercial).
   OpenMVS and WebODM are AGPL.
@@ -273,5 +325,3 @@ For the full list of gaps and the plan to turn this into a SaaS product, see `do
 - **Dev handles:** in `npm run dev` only, `window.__editor`, `window.__decor` and `window.__three` expose the store, the
   decor list and the renderer for debugging. They are not in the production build.
 - The preview launcher config is at `../.claude/launch.json` (repo root). Delete it if you move this folder.
-# Event-Manger
-

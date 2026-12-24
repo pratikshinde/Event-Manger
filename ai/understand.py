@@ -9,6 +9,7 @@ import argparse
 import json
 import os
 import pathlib
+import re
 import sys
 import time
 import urllib.request
@@ -108,7 +109,45 @@ def said(value):
     return {k: v for k, v in out.items() if v not in (None, "", {}, 0)}  # a size or count of 0 was not said
 
 
-def understand(text: str) -> dict:
+# Plain words the translation or the model sometimes loses. They are searched in the speech as said and as translated, and
+# only fill what the model left empty. "Haldi yellow" and "Mehendi green" are colours, not the ceremony.
+EVENT_WORDS = {
+    "Wedding": r"wedding|marriage|shaadi|शादी|विवाह|ಮದುವೆ",
+    "Reception": r"reception|रिसेप्शन|ರಿಸೆಪ್ಷನ್",
+    "Engagement": r"engagement|सगाई|ನಿಶ್ಚಿತಾರ್ಥ",
+    "Haldi": r"(?:haldi|हल्दी)(?!\s*(?:yellow|colou?r|पील))|ಅರಿಶಿನ ಶಾಸ್ತ್ರ",
+    "Mehendi": r"(?:mehe?ndi|मेहंदी|ಮೆಹಂದಿ)(?!\s*(?:green|colou?r|हर|ಹಸಿರು))",
+    "Sangeet": r"sangeet|संगीत|ಸಂಗೀತ್",
+    "Birthday": r"birth ?day|बर्थ|जन्मदिन|ಬರ್ತ್|ಹುಟ್ಟು ?ಹಬ್ಬ",
+    "Corporate": r"corporate|conference|कॉर्पोरेट|ಕಾರ್ಪೊರೇಟ್",
+}
+# speech recognition often hears "board" as "bowl"
+WELCOME_BOARD = r"(?:welcome|वेलकम|ವೆಲ್ಕಮ್) ?(?:board|bowl|sign|बोर्ड|ಬೋರ್ಡ್)"
+NOT_WANTED = r"(?:\b(?:no|not|without|don't want)\b[^.।]{0,20}" + WELCOME_BOARD + "|" + WELCOME_BOARD + r"[^.।]{0,20}(?:नहीं|मत |ಬೇಡ|not needed))"
+
+
+def heard_words(brief: dict, spoken: str) -> dict:
+    """Fill what plain words say and the model missed."""
+    spoken = spoken.lower().replace("\u200c", "")
+    if "event" not in brief:
+        events = [name for name, words in EVENT_WORDS.items() if re.search(words, spoken)]
+        if len(events) == 1:  # two different events named: leave it to the person
+            brief["event"] = events[0]
+    at_door = brief.get("atEntrance")
+    if re.search(WELCOME_BOARD, spoken) and not re.search(NOT_WANTED, spoken) and "sign" not in (at_door or []):
+        brief["atEntrance"] = [*(at_door or []), "sign"]
+    # "a balloon arch at the gate" asks for the arch, not for a decorated gate as well
+    if "gate" in brief.get("atEntrance", []) and re.search(r"arch (?:on|at|near) the (?:gate|door|entrance)", spoken):
+        rest = [x for x in brief["atEntrance"] if x != "gate"]
+        if rest:
+            brief["atEntrance"] = rest
+        else:
+            del brief["atEntrance"]  # an empty list would mean "nothing at the entrance"
+    return brief
+
+
+def understand(text: str, original: str | None = None) -> dict:
+    """`original` is the same speech as it was said, when `text` is its translation."""
     body = {"model": MODEL, "stream": False, "think": False, "format": SCHEMA, "options": {"temperature": 0, "num_ctx": 4096},
             "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": text}]}
     req = urllib.request.Request(URL + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
@@ -124,7 +163,7 @@ def understand(text: str) -> dict:
         brief["stage"]["type"] = "none"
     if "message" in brief and "sign" not in brief.get("atEntrance", []):
         brief["atEntrance"] = [*brief.get("atEntrance", []), "sign"]  # words for a sign mean there is a sign
-    return brief
+    return heard_words(brief, f"{text}\n{original or ''}")
 
 
 def facts(brief: dict) -> dict:

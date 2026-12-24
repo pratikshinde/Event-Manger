@@ -54,3 +54,6 @@ server/data/
 *.db
 *.db-shm
 *.db-wal
+
+# The test voice tool (Kokoro, Apache-2.0) and its downloaded model
+ai/tts/
