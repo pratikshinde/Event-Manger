@@ -6,6 +6,7 @@
 #   -Minutes           time budget; training is shortened if finding the camera positions runs long
 #   -Rotate            left, right or half: turn a video that was filmed sideways or upside down (left = anticlockwise)
 #   -CameraHeight      how high the camera was held, in metres (use the flying height for a drone)
+#   -Quick             only the room's size and the filmed path (about 3 min), no 3D picture of the room
 #   -Polish            the finished walk-through, about 40 min: sharper training, preview along the filmed path, blur
 #                      cleanup, a plain floor and walls. Writes <name>-final.venue.json and <name>-final.venue.splat.
 #   -NoWalls           with -Polish, for places that are not a closed room
@@ -25,7 +26,8 @@ param(
   [switch]$Polish,
   [switch]$NoWalls,
   [ValidateSet('indoor-only', 'recorded')][string]$Outside,
-  [switch]$LevelAisle
+  [switch]$LevelAisle,
+  [switch]$Quick
 )
 $ErrorActionPreference = 'Stop'
 $distro = 'venue3d'
@@ -53,6 +55,7 @@ $bash = @(
   if ($Detail -or $LevelAisle) { 'export DETAIL=1' }
   if ($LevelAisle) { 'export LEVEL_AISLE=1' }
   if ($Polish) { 'export POLISH=1' }
+  if ($Quick) { 'export QUICK=1' }
   if ($NoWalls) { 'export NO_WALLS=1' }
   if ($Rotate) { "export ROTATE=$Rotate" }
   if ($Outside -eq 'recorded') { 'export OUTSIDE=outside-recorded' } elseif ($Outside) { 'export OUTSIDE=indoor-only' }

@@ -5,6 +5,7 @@
 #
 # Environment: DATA_OUT (results), WORK_ROOT (working files), BUDGET_MIN=18, CAMERA_HEIGHT=1.5, MAX_FRAMES=180,
 #              MAX_STEPS=15000 (lower it for a rough, quick run)
+#              QUICK=1: camera positions only (about 3 min): room size and filmed path, no 3D picture of the room
 #              POLISH=1: the finished walk-through (about 40 min). Longer training, the detail pass, then polish.py:
 #              preview path, blur cleanup, plain floor and walls. NO_WALLS=1 for places that are not a closed room.
 #              OUTSIDE=indoor-only (imagine the outside) or outside-recorded (invent nothing): required with POLISH.
@@ -26,7 +27,7 @@ mkdir -p "$DATA_OUT" "$WORK_ROOT"
 base="$name"; n=2
 while [[ -e "$DATA_OUT/$name.venue.splat" || -e "$DATA_OUT/$name.ply" || -e "$WORK_ROOT/$name" ||
          -e "$DATA_OUT/$name-refined.venue.splat" || -e "$DATA_OUT/$name-aisle.venue.splat" ||
-         -e "$DATA_OUT/$name-hall.venue.splat" ]]; do name="$base-$n"; n=$((n + 1)); done
+         -e "$DATA_OUT/$name-hall.venue.splat" || -e "$DATA_OUT/$name.quick.json" ]]; do name="$base-$n"; n=$((n + 1)); done
 
 W="$WORK_ROOT/$name"
 mkdir "$W"; mkdir "$W/scripts"
@@ -79,6 +80,15 @@ t_camera=$SECONDS
 sleep 2 # the log is written through a pipe
 model="$(grep -oE "COLMAP model: [^ ]+" "$W/pipeline.log" | tail -1 | awk '{print $3}')"
 python "$W/scripts/coverage.py" "$model" "$W/coverage.json" | tee -a "$W/pipeline.log"
+
+if [[ "${QUICK:-0}" == 1 ]]; then
+  python "$W/scripts/quick_size.py" "$model" "$DATA_OUT/$name.quick.json"
+  python "$W/scripts/camera_tour.py" "$model" "$DATA_OUT/$name.quick.json" "$DATA_OUT/$name.tour.json" 30 ||
+    echo "Could not work out the filmed path"
+  rm -rf "$W/database.db" "$W/clip.mp4"
+  echo "Room measured in $((SECONDS / 60)) min $((SECONDS % 60)) s: $name.quick.json"
+  exit 0
+fi
 
 # train for as long as the time budget allows (export and the quality check take about 2.5 minutes after it)
 left=$(( budget - SECONDS - 150 ))

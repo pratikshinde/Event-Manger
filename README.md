@@ -46,6 +46,7 @@ cd 3d-event-platform/pipeline
 | `-Rotate left` / `right` / `half` | Turns a video that was filmed sideways or upside down |
 | `-Start 2` | Skips the first seconds of the video for the 3D conversion |
 | `-Language kn` / `hi` / `en` | Sets the language if it is detected wrongly |
+| `-Photo3D` | Also builds the photo-like 3D room, after the event file is ready (about 15 minutes more) |
 | `-Scan <name>` | Reuses a room already converted instead of converting again |
 | `-NoScan` | Only listens; no 3D conversion |
 
@@ -54,14 +55,16 @@ what was heard ("heard" marks what came from the speech). Correct it, check the 
 design uses the ready-made decor, can be edited like any other, and its preview ends with **As you filmed it**.
 
 It runs on this PC and needs the setup in `ai/README.md` and, for the room, the WSL setup in `pipeline/README.md`.
-Converting a room took about 10 to 18 minutes on the RTX 5050 laptop. `pipeline/make_3d.ps1` converts a video to a 3D
-room on its own; the options are at the top of the file.
+By default only the room's size and the filmed path are measured, which is all the design uses: a 38-second video was
+ready in 3.4 minutes on the RTX 5050 laptop. A full photo-like 3D room takes about 10 to 18 minutes
+(`pipeline/make_3d.ps1`, options at the top of the file).
 
 **What to expect:**
 - Check the review screen. Speech is sometimes missed or added, mostly in Kannada. On the 28 typed test sentences in
   `docs/voice-test/answers.json`, 19 came out fully right (Hindi 4 of 4, mixed 8 of 11, English 4 of 6, Kannada 3 of 7).
 - Hindi speech has only been tried with a computer voice, not yet with a real person.
-- The room size is an estimate. The app uses a height of at least 3 m.
+- The room size is an estimate, and the quick measure can differ from the full 3D one by about a quarter: type the real
+  size on the review screen if you know it. The app uses a height of at least 3 m.
 - The 3D conversion is an approximation, best where the camera looked. The design is built in the estimated room size;
   it does not copy the real walls or furniture.
 
