@@ -7,6 +7,8 @@
 #   -Rotate            left, right or half: turn a video that was filmed sideways or upside down (left = anticlockwise)
 #   -CameraHeight      how high the camera was held, in metres (use the flying height for a drone)
 #   -Quick             only the room's size and the filmed path (about 3 min), no 3D picture of the room
+#   -Phone <name>      learn this phone's lens once and reuse it (about a minute saved). Use another name for another
+#                      phone or zoom setting, or lines will bend wrongly.
 #   -Polish            the finished walk-through, about 40 min: sharper training, preview along the filmed path, blur
 #                      cleanup, a plain floor and walls. Writes <name>-final.venue.json and <name>-final.venue.splat.
 #   -NoWalls           with -Polish, for places that are not a closed room
@@ -27,7 +29,8 @@ param(
   [switch]$NoWalls,
   [ValidateSet('indoor-only', 'recorded')][string]$Outside,
   [switch]$LevelAisle,
-  [switch]$Quick
+  [switch]$Quick,
+  [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Phone
 )
 $ErrorActionPreference = 'Stop'
 $distro = 'venue3d'
@@ -51,11 +54,13 @@ New-Item -ItemType Directory -Force $out | Out-Null
 
 $script = ConvertTo-WslPath (Join-Path $PSScriptRoot 'scripts\make_3d.sh')
 $bash = @(
+  'exec 2>&1'  # PowerShell 5.1 takes anything on the error channel for a failure when the output is redirected
   'source /opt/pipeline/env.sh'
   if ($Detail -or $LevelAisle) { 'export DETAIL=1' }
   if ($LevelAisle) { 'export LEVEL_AISLE=1' }
   if ($Polish) { 'export POLISH=1' }
   if ($Quick) { 'export QUICK=1' }
+  if ($Phone) { "export PHONE=$Phone LENS_DIR=$(ConvertTo-Quoted (ConvertTo-WslPath (Split-Path -Parent $out)))/lens" }
   if ($NoWalls) { 'export NO_WALLS=1' }
   if ($Rotate) { "export ROTATE=$Rotate" }
   if ($Outside -eq 'recorded') { 'export OUTSIDE=outside-recorded' } elseif ($Outside) { 'export OUTSIDE=indoor-only' }

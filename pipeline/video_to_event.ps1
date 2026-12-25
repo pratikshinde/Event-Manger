@@ -1,9 +1,10 @@
 # One video -> one file the app builds the event design from: what was asked for out loud, the room's size, and the
 # path and angles that were filmed.
 #
-#   .\video_to_event.ps1 <video file> -Name wedding1 [-Rotate left] [-Start 2] [-Language kn] [-Photo3D] [-Scan <name> | -NoScan]
+#   .\video_to_event.ps1 <video file> -Name wedding1 [-Rotate left] [-Start 2] [-Language kn] [-Phone myphone] [-Photo3D] [-Scan <name> | -NoScan]
 #
-#   -Photo3D   after the event file is ready (about 5 min), also build the photo-like 3D room (about 15 min more).
+#   -Phone      a name for the phone that filmed it: its lens is learned once and reused, saving about a minute
+#   -Photo3D   after the event file is ready (about 3 min), also build the photo-like 3D room (about 15 min more).
 #              The design does not need it: it uses the room's size and the filmed path.
 #   -Scan      reuse a room already converted (the name of its files in data\out) instead of converting again
 #   -NoScan    only the spoken requirements
@@ -20,6 +21,7 @@ param(
   [string]$Scan,
   [switch]$NoScan,
   [switch]$Photo3D,
+  [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Phone,
   [string]$Python = 'python'
 )
 $ErrorActionPreference = 'Stop'
@@ -33,39 +35,59 @@ $Name = $Name -replace '[^A-Za-z0-9_-]', '-'
 $event = Join-Path $out "$Name.event.json"
 if (Test-Path $event) { throw "$event already exists. Use another -Name." }
 
-# 1. what was said. The speech and language models run one after the other, before the graphics card is busy.
-$speech = Join-Path $out "$Name.speech.json"
-$server = $null
-if (-not (Get-NetTCPConnection -LocalPort 11435 -State Listen -ErrorAction SilentlyContinue)) {
-  $env:OLLAMA_MODELS = Join-Path $ai 'ollama'; $env:OLLAMA_HOST = '127.0.0.1:11435'
-  $server = Start-Process ollama -ArgumentList 'serve' -WindowStyle Hidden -PassThru
-  Start-Sleep 8
-}
-try {
-  Write-Host '1. listening to the video'
-  $a = @((Join-Path $ai 'test_video.py'), $Video, '--out', $speech)
-  if ($Language) { $a += @('--language', $Language) }
-  & (Join-Path $ai '.venv\Scripts\python.exe') @a
-  if ($LASTEXITCODE -ne 0) { Write-Warning 'Nothing could be heard. The requirements can be picked in the app.' }
-} finally {
-  if ($server) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
+# The room is measured while the video is listened to: measuring is mostly the processor's work, listening the graphics card's.
+$measuring = $null
+if (-not $NoScan -and -not $Scan) {
+  $Scan = $Name
+  $n = 2
+  while ((Test-Path (Join-Path $out "$Scan.venue.splat")) -or (Test-Path (Join-Path $out "$Scan.quick.json"))) { $Scan = "$Name-$n"; $n++ }
+  $made = $true
+  $log = Join-Path $out "$Scan.measure.log"
+  $line = "-NoProfile -File `"$(Join-Path $PSScriptRoot 'make_3d.ps1')`" -Video `"$Video`" -Name $Scan -Start $($Start.ToString([Globalization.CultureInfo]::InvariantCulture)) -Quick"
+  if ($Rotate) { $line += " -Rotate $Rotate" }
+  if ($Phone) { $line += " -Phone $Phone" }
+  $measuring = Start-Process powershell.exe -ArgumentList $line -WindowStyle Hidden -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.errors"
+  $null = $measuring.Handle  # without this Windows PowerShell loses the exit code
+  Write-Host "measuring the room in the background (log: $log)"
 }
 
-# 2. the room and the filmed path
-if (-not $NoScan) {
-  if (-not $Scan) {
-    Write-Host '2. measuring the room (about 3 minutes)'
-    $Scan = $Name
-    $n = 2
-    while ((Test-Path (Join-Path $out "$Scan.venue.splat")) -or (Test-Path (Join-Path $out "$Scan.quick.json"))) { $Scan = "$Name-$n"; $n++ }
-    $a = @{ Video = $Video; Name = $Scan; Start = $Start; Quick = $true }
-    $made = $true
-    if ($Rotate) { $a.Rotate = $Rotate }
-    & (Join-Path $PSScriptRoot 'make_3d.ps1') @a
+try {
+  # what was said. The speech and language models run one after the other.
+  $speech = Join-Path $out "$Name.speech.json"
+  $server = $null
+  if (-not (Get-NetTCPConnection -LocalPort 11435 -State Listen -ErrorAction SilentlyContinue)) {
+    $env:OLLAMA_MODELS = Join-Path $ai 'ollama'; $env:OLLAMA_HOST = '127.0.0.1:11435'
+    $server = Start-Process ollama -ArgumentList 'serve' -WindowStyle Hidden -PassThru
+    Start-Sleep 8
   }
-  $measured = Join-Path $out "$Scan.venue.splat.json"  # from a full 3D room, if there is one
-  if (-not (Test-Path $measured)) { $measured = Join-Path $out "$Scan.quick.json" }
-  if (-not (Test-Path $measured)) { throw "No converted room called $Scan in data\out." }
+  try {
+    Write-Host '1. listening to the video'
+    $a = @((Join-Path $ai 'test_video.py'), $Video, '--out', $speech)
+    if ($Language) { $a += @('--language', $Language) }
+    & (Join-Path $ai '.venv\Scripts\python.exe') @a
+    if ($LASTEXITCODE -ne 0) { Write-Warning 'Nothing could be heard. The requirements can be picked in the app.' }
+  } finally {
+    if ($server) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
+  }
+
+  # the room and the filmed path
+  if ($measuring) {
+    Write-Host '2. waiting for the room measurement'
+    $measuring.WaitForExit()
+    Get-Content $log | Where-Object { $_ -match '^(lens|Size|Room|filmed|COLMAP model|WARNING)' }
+    if ($measuring.ExitCode -ne 0) { throw "The room could not be measured. See $log and $log.errors" }
+    # an earlier run that stopped half way makes the converter pick another name, so take the name it reports
+    $done = Select-String -LiteralPath $log -Pattern ': ([A-Za-z0-9_-]+)\.quick\.json' | Select-Object -Last 1
+    if ($done) { $Scan = $done.Matches[0].Groups[1].Value }
+  }
+  if (-not $NoScan) {
+    $measured = Join-Path $out "$Scan.venue.splat.json"  # from a full 3D room, if there is one
+    if (-not (Test-Path $measured)) { $measured = Join-Path $out "$Scan.quick.json" }
+    if (-not (Test-Path $measured)) { throw "No converted room called $Scan in data\out." }
+  }
+} finally {
+  # if something went wrong, do not leave the measurement running
+  if ($measuring -and -not $measuring.HasExited) { & taskkill.exe /T /F /PID $measuring.Id | Out-Null }
 }
 
 # 3. one file for the app
@@ -79,5 +101,6 @@ if ($Photo3D -and $made) {
   Write-Host '4. building the photo-like 3D room (about 15 minutes more; the event file above can be used already)'
   $a = @{ Video = $Video; Name = "$Scan-3d"; Start = $Start }
   if ($Rotate) { $a.Rotate = $Rotate }
+  if ($Phone) { $a.Phone = $Phone }
   & (Join-Path $PSScriptRoot 'make_3d.ps1') @a
 }

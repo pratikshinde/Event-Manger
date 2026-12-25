@@ -129,7 +129,16 @@ if need || [[ -z "$(best_model)" ]]; then
   rm -rf "$SPARSE" "$W/database.db"; mkdir -p "$SPARSE"
   camera=(--ImageReader.camera_model OPENCV)
   if [[ "${CALIBRATE:-0}" = "1" ]]; then
-    lens="$(python "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/calibrate_lens.py" "$IMG" "$W/calibrate")" || lens=""
+    lens=""; saved=""
+    if [[ -n "${PHONE:-}" && -n "${LENS_DIR:-}" ]]; then
+      # a phone's lens does not change between videos of the same shape, so it is learned once
+      saved="$LENS_DIR/$PHONE-$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x "$IMG/$(ls "$IMG" | head -1)").txt"
+      if [[ -s "$saved" ]]; then lens="$(cat "$saved")"; echo "lens: reusing the one learned for $PHONE"; fi
+    fi
+    if [[ -z "$lens" ]]; then
+      lens="$(python "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/calibrate_lens.py" "$IMG" "$W/calibrate")" || lens=""
+      if [[ -n "$saved" && -n "$lens" ]]; then mkdir -p "$LENS_DIR"; echo "$lens" > "$saved"; fi
+    fi
     if [[ -n "$lens" ]]; then camera=(--ImageReader.camera_model RADIAL --ImageReader.camera_params "$lens"); fi
   fi
   colmap feature_extractor --database_path "$W/database.db" --image_path "$IMG" \
