@@ -447,6 +447,8 @@ export function Viewport() {
   const panel = useUi((s) => s.panel);
   const planning = usePlanner((s) => s.open);
   const recording = useRecorder((s) => s.recording);
+  // a scan is heavy to draw, so its preview stays at 1x; a built hall is drawn finer, which keeps flowers, balloons and chairs crisp
+  const scanned = useScan((s) => !!s.file);
   // a hint only while something is going on; a quiet screen otherwise
   const hint =
     view === 'walk'
@@ -475,7 +477,7 @@ export function Viewport() {
   return (
     <div className={recording ? 'viewport recording' : 'viewport'} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       {/* while recording the picture is 1280 x 720 at 1.5 x, whatever the window size: a 1920 x 1080 video */}
-      <Canvas className="stage3d" frameloop={recording ? 'never' : 'always'} shadows="percentage" dpr={recording ? 1.5 : view === 'present' ? 1 : [1, 2]} gl={{ antialias: true, powerPreference: 'high-performance' }} onCreated={({ gl }) => Object.assign(gl, { toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 0.88 })}>
+      <Canvas className="stage3d" frameloop={recording ? 'never' : 'always'} shadows="percentage" dpr={recording ? 1.5 : view !== 'present' ? [1, 2] : scanned ? 1 : [1.75, 2]} gl={{ antialias: true, powerPreference: 'high-performance' }} onCreated={({ gl }) => Object.assign(gl, { toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 0.88 })}>
         <Scene />
         <CompassDriver />
         {recording && <RecordFrames />}
