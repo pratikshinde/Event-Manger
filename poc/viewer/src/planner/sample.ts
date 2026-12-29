@@ -1,5 +1,5 @@
 // A finished, fully dressed hall that can be opened in one click and shown to a customer.
-// It is made with the same layout engine as "Plan an event", so every piece stays editable and priced.
+// It is made with the same layout engine as "New design", so every piece stays editable and priced.
 
 import type { SceneItem } from '../scene/schema';
 import { useEditor } from '../scene/store';

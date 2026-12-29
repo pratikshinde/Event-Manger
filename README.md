@@ -36,6 +36,19 @@ Film the room on a phone and say what you want while filming: the event, number 
 and water go, decorations, and the welcome board. Say directions as north, south, east and west. Kannada, Hindi and
 English can be mixed in one sentence.
 
+**In the app:** start the server on this PC (below), then **New design → Upload video**. It shows the upload and
+processing progress and opens the review screen when done. **Options** turns a sideways video and names the phone.
+One video at a time, 2 GB at most; the uploaded copy is deleted after processing. If the server can be reached by
+other computers, only signed-in users can upload. `VIDEO=0` switches uploads off.
+
+**Video without voice:** type what you want in the box above **Upload video**. The typed words are then used and the
+sound is not.
+
+**Directions:** north is the way the camera faces when the recording starts: east is to its right, west to its left,
+south behind. This holds for spoken and typed requests.
+
+The same can be run by hand:
+
 ```powershell
 cd 3d-event-platform/pipeline
 .\video_to_event.ps1 C:\videos\hall.mp4 -Name hall1
@@ -47,11 +60,12 @@ cd 3d-event-platform/pipeline
 | `-Start 2` | Skips the first seconds of the video for the 3D conversion |
 | `-Language kn` / `hi` / `en` | Sets the language if it is detected wrongly |
 | `-Phone myphone` | Learns that phone's lens once and reuses it, saving about a minute. Use another name for another phone or zoom setting |
+| `-TextFile words.txt` | For a video without voice: takes the requirements from a UTF-8 text file |
 | `-Photo3D` | Also builds the photo-like 3D room, after the event file is ready (about 15 minutes more) |
 | `-Scan <name>` | Reuses a room already converted instead of converting again |
 | `-NoScan` | Only listens; no 3D conversion |
 
-The result is `pipeline/data/out/hall1.event.json`. In the app: **Plan an event → From a video**. A review screen shows
+The result is `pipeline/data/out/hall1.event.json`, which the **Upload video** button also accepts. A review screen shows
 what was heard ("heard" marks what came from the speech). Correct it, check the room size, then **Build the design**. The
 design uses the ready-made decor, can be edited like any other, and its preview ends with **As you filmed it**.
 
@@ -152,7 +166,7 @@ under "More". Add `?stats` to the address to see frame rate and draw calls.
 
 - The compass at the top right turns with the view. Click it to say which way the hall faces: "stand at the main door,
   looking into the hall, which way are you facing?". The Plan view then names every wall (North wall, East wall...).
-- "Plan an event" asks which side the stage should be on. On a side wall, the seating turns to face it, a walkway is
+- The stage can be put on any side. On a side wall, the seating turns to face it, a walkway is
   left from the main door to the aisle, entrance decor stays at the door, and the preview views follow the stage.
 - The main door's own wall is refused, and a hall with a built-in stage keeps it where it is.
 - For a new hall from the planner, the door is put opposite the stage.
@@ -165,17 +179,13 @@ under "More". Add `?stats` to the address to see frame rate and draw calls.
 haldi, mehendi, sangeet, birthday and corporate. Each is laid out afresh for the hall's size, plans for up to 100 guests
 and can be edited or undone. A loaded scan of the hall stays in view.
 
-"Plan an event" (top bar) asks one question at a time: event type, hall size (presets, typed measurements or the hall
-already built), stage type, seating style, number of guests, traditional Indian touches, flowers, lights, entrance,
-balloons, colour theme and the welcome sign text. Event types include Haldi, Mehendi and Sangeet; each one has its own
-Indian starting choices pre-ticked, and most colour themes are Indian palettes. It then generates the whole design, which the manager edits like any other.
+"New design" (top bar) has two ways to make a design: **Upload video** (below), or a ready theme. There are no
+questions to answer. The manager edits the result like any other design.
 
-- The layout is rule-based, not a language model: free, no API key, the same answers give the same layout. A language
-  model on this PC is used only to fill in the answers from a spoken request.
-- Tells the manager how many guests fit before they choose, and says when something does not fit.
-- Keeps chairs out of walls, pillars and the stage, and photo walls away from doors.
+- The layout is rule-based, not a language model: free, no API key, the same requirements give the same layout.
+- Says when something does not fit, and keeps chairs out of walls, pillars and the stage.
 - Generating replaces the current design (Undo restores the items; a hall changed by the planner is not undone).
-- Code: `src/planner/generate.ts` (the layout rules) and `Planner.tsx` (the questions).
+- Code: `src/planner/generate.ts` (the layout rules), `Planner.tsx` (the window) and `videoJob.ts` (the upload).
 
 ## Hall from measurements
 
@@ -304,8 +314,8 @@ It then appears under its category tab, can be placed and styled, and is include
 
 For the full list of gaps and the plan to turn this into a SaaS product, see `docs/saas-plan.md`.
 
-- Video to design as an online service: it is a script run on this PC, and the event file is opened by hand. Users
-  cannot upload a video in the app.
+- Video to design as an online service: uploads are processed one at a time by the PC that runs the server (Windows,
+  with a graphics card). There is no job queue or cloud processing.
 - Copying the real room's walls, doors and furniture from a video automatically. The room scan is not yet used as the
   venue of the design built from the video.
 - Hosting: the server has not been deployed to a public address. No password reset, alerts or billing.

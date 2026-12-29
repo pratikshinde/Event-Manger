@@ -16,6 +16,8 @@ export interface EventFile {
   /** estimated room size in metres */
   room?: { width: number; length: number; height: number };
   filmed: [V3, V3][];
+  /** the room could not be followed well, so its size is probably wrong */
+  unsure?: boolean;
 }
 
 const DIRECTIONS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
@@ -64,6 +66,7 @@ export function parseEventFile(input: unknown): EventFile | { error: string } {
     heard: String(d.heard || '').slice(0, 4000),
     said: readBrief(d.brief),
     ...(w && l && h && { room: { width: w, length: l, height: h } }),
+    ...(d.unsure === true && { unsure: true }),
     filmed: Array.isArray(d.filmed) ? d.filmed.filter((s: any) => Array.isArray(s) && s.length === 2 && point(s[0]) && point(s[1])).slice(0, 400) : [],
   };
 }

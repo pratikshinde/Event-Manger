@@ -133,6 +133,9 @@ def heard_words(brief: dict, spoken: str) -> dict:
         events = [name for name, words in EVENT_WORDS.items() if re.search(words, spoken)]
         if len(events) == 1:  # two different events named: leave it to the person
             brief["event"] = events[0]
+    # "put a welcome board" asks for the board; its name is not what is written on it
+    if re.fullmatch(WELCOME_BOARD, str(brief.get("message", "")).strip().lower().replace("\u200c", "")):
+        del brief["message"]
     at_door = brief.get("atEntrance")
     if re.search(WELCOME_BOARD, spoken) and not re.search(NOT_WANTED, spoken) and "sign" not in (at_door or []):
         brief["atEntrance"] = [*(at_door or []), "sign"]

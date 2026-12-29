@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
+import { VideoError } from './video.mjs';
 import { SESSION_DAYS, checkPassword, endOtherSessions, endSession, failureLimit, hashPassword, sameSecret, sessionUser, startSession } from './auth.mjs';
 
 const MAX_BODY = 5 * 1024 * 1024;
@@ -105,9 +106,11 @@ const priceList = (p) => {
  * @param allowSignup false closes sign-up altogether
  * @param trustProxy true behind a reverse proxy, so the visitor's address is read from X-Forwarded-For
  * @param limits how much one company may keep
+ * @param video the video jobs from video.mjs, if this computer can process videos
+ * @param openLocally true when only this computer can reach the server: videos may then be uploaded without signing in
  * @param log called with (event, fields) for what is worth knowing later
  */
-export function createApp({ db, signupCode = '', allowSignup = true, secureCookie = false, distDir, trustProxy = false, limits = {}, log = () => {} }) {
+export function createApp({ db, signupCode = '', allowSignup = true, secureCookie = false, distDir, trustProxy = false, limits = {}, video = null, openLocally = false, log = () => {} }) {
   const reports = failureLimit(20);
   const { projects: maxProjects = 500, bytes: maxBytes = 100 * 1024 * 1024 } = limits;
   // wrong passwords are counted for each visitor, so a stranger cannot easily lock someone else out;
@@ -257,6 +260,34 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
       throw new HttpError(405, 'Not allowed.');
     }
 
+    const upload = /^\/api\/video(?:\/([\w-]+))?$/.exec(path);
+    if (upload) {
+      // processing a video runs programs on this computer: signed-in people only, unless nobody else can reach it
+      const here = openLocally && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '');
+      if (!user && !here) throw new HttpError(401, 'Sign in first.');
+      if (!video?.available) throw new HttpError(503, 'This server cannot process videos.');
+      const owner = user?.orgId ?? 'this-computer';
+      const id = upload[1];
+      if (!id && method === 'POST') {
+        // not a type a form on another website can send without the browser asking this server first
+        if (req.headers['content-type'] !== 'application/octet-stream') throw new HttpError(415, 'Send the video file itself.');
+        const q = new URL(req.url, 'http://local').searchParams;
+        // the typed words travel in a header, not the address, so they are not kept in any web log
+        let message = '';
+        try {
+          message = decodeURIComponent(req.headers['x-message'] ?? '').trim();
+        } catch {
+          throw new HttpError(400, 'The message could not be read.');
+        }
+        const job = await video.add(req, { owner, filename: q.get('filename') ?? '', rotate: q.get('rotate') ?? '', phone: q.get('phone') ?? '', message });
+        log('video-upload', { ...req.who, job: job.id });
+        return job;
+      }
+      if (id && method === 'GET') return video.get(id, owner);
+      if (id && method === 'DELETE') return video.cancel(id, owner);
+      throw new HttpError(405, 'Not allowed.');
+    }
+
     const project = /^\/api\/projects(?:\/([\w-]+))?$/.exec(path);
     if (!project) throw new HttpError(404, 'Not found.');
     if (!user) throw new HttpError(401, 'Sign in first.');
@@ -341,11 +372,13 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(body));
     } catch (e) {
-      if (!(e instanceof HttpError)) {
+      req.resume(); // a refused upload is read and thrown away, so the answer reaches the browser
+      const known = e instanceof HttpError || e instanceof VideoError;
+      if (!known) {
         console.error(e);
         log('server-error', { path: req.url.split('?')[0].slice(0, 200), stack: String(e?.stack ?? e).slice(0, 2000) });
       }
-      const status = e instanceof HttpError ? e.status : 500;
+      const status = known ? e.status : 500;
       res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ error: status === 500 ? 'Something went wrong on the server.' : e.message }));
     }

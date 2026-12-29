@@ -40,3 +40,16 @@ test('the design is built from it, and the preview repeats the filmed walk insid
   assert.equal(saved.filmed.length, 2); // still there after the design is saved and opened again
   assert.ok(buildStops(plan.items, saved).some((s) => s.title === 'As you filmed it' && s.path.length === 2));
 });
+
+test('a video design keeps the camera\'s directions: north is where it first looked', async () => {
+  const { planFromVideo } = await load('planner/brief.ts');
+  // a room 8 m wide (left to right) and 12 m long (ahead), filmed walking east from the middle
+  const filmed = [[[0, 1.5, 0], [1, 1.5, 0]], [[2, 1.5, 0], [3, 1.5, 0]]];
+  const brief = { event: 'Birthday', guests: 20, hall: { width: 8, length: 12, height: 3 } };
+  const north = planFromVideo({ ...brief, stage: { wall: 'north' } }, filmed, null);
+  assert.deepEqual([north.plan.hall.size.width, north.plan.hall.size.length], [8, 12]);
+  assert.ok(north.filmed[1][0][0] > north.filmed[0][0][0], 'stage north: east stays to the right');
+  const east = planFromVideo({ ...brief, stage: { wall: 'east' } }, filmed, null);
+  assert.deepEqual([east.plan.hall.size.width, east.plan.hall.size.length], [12, 8]);
+  assert.ok(east.filmed[1][0][2] < east.filmed[0][0][2], 'stage east: walking east goes towards the stage');
+});

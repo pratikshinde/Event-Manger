@@ -54,10 +54,10 @@ export function Toolbar() {
 
   return (
     <header className="toolbar">
-      <strong className="brand">Venue designer <em>PoC</em></strong>
+      <strong className="brand">Venue designer</strong>
 
-      <button className="plan-event" onClick={() => (useAccount.setState({ open: false }), usePricing.setState({ view: null }), usePlanner.getState().set({ open: true }))}>✨ Plan an event</button>
-      <button className="preview-btn" onClick={startPreview} title="See the whole arrangement, step by step">▶ Preview</button>
+      <button className="plan-event" onClick={() => (useAccount.setState({ open: false }), usePricing.setState({ view: null }), usePlanner.getState().set({ open: true }))}>New design</button>
+      <button className="preview-btn" onClick={startPreview} title="See the whole arrangement, step by step">Preview</button>
 
       <span className="gap" />
       <button className={ui.panel === 'add' ? 'on' : ''} onClick={() => ui.toggle('add')}>+ Add items</button>

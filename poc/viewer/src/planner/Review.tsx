@@ -57,14 +57,14 @@ export function Review({ file, onBuild, onCancel }: { file: EventFile; onBuild: 
   const sizeOk = size.width >= 3 && size.width <= 80 && size.length >= 3 && size.length <= 80 && size.height >= 2.2 && size.height <= 15;
   return (
     <div className="turn review">
-      <p className="ask">Here is what I understood from “{file.name}”. Correct anything that is wrong, then build.</p>
+      <p className="ask">Check the requirements from “{file.name}”, correct anything that is wrong, then build.</p>
       {file.heard ? (
         <details open>
-          <summary>What was heard</summary>
+          <summary>Your words</summary>
           <p className="muted">{file.heard}</p>
         </details>
       ) : (
-        <p className="warn">Nothing was heard in the video. Choose the requirements below.</p>
+        <p className="warn">Nothing was heard or typed. Choose the requirements below.</p>
       )}
 
       {choose('Event', draft.event, Object.keys(USUAL) as EventType[], (v) => v, (event) => set({ event }), said.event, 'Choose…')}
@@ -74,6 +74,7 @@ export function Review({ file, onBuild, onCancel }: { file: EventFile; onBuild: 
       </label>
       {choose('Stage', draft.stage?.type, Object.keys(STAGE_NAMES) as StageType[], (v) => STAGE_NAMES[v], (type) => set({ stage: { ...draft.stage, type } }), said.stage?.type)}
       {choose('Stage on which side', stageSide, SIDES, capital, (wall) => set({ stage: { type: draft.stage?.type, wall } }), said.stage?.wall ?? said.stage?.facing, 'Opposite the door')}
+      <p className="muted">North is the way the camera faced when the recording started.</p>
       {choose('Main door on which side', draft.entrance, SIDES, capital, (entrance) => set({ entrance }), said.entrance, 'Not said')}
       {choose('Seating', draft.seating, Object.keys(SEAT_NAMES) as Seating[], (v) => SEAT_NAMES[v], (seating) => set({ seating }), said.seating)}
       {choose('Colours', draft.theme, Object.keys(THEMES) as ThemeName[], (v) => v, (theme) => set({ theme }), said.theme)}
@@ -108,6 +109,7 @@ export function Review({ file, onBuild, onCancel }: { file: EventFile; onBuild: 
       {!keepHall && (
         <>
           <p className="muted">{file.room ? 'Room size estimated from the video. Correct it if you know the real one.' : 'The video gave no room size. Type it.'}</p>
+          {file.unsure && !!file.room && <p className="warn">The video was hard to follow, so this size is probably wrong. Type the real one, or film again slowly.</p>}
           <div className="minis">
             {(['width', 'length', 'height'] as const).map((k) => (
               <label className="mini" key={k}>

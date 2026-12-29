@@ -485,9 +485,9 @@ export function Viewport() {
       {location.search.includes('stats') && <div className="stats" id="stats" />}
       {start && (
         <div className="start">
-          <strong>Start here</strong>
-          <button className="plan-event" onClick={() => usePlanner.getState().set({ open: true })}>✨ Plan an event</button>
-          <span>Answer a few questions and the arrangement is built for you.</span>
+          <strong>Start a design</strong>
+          <button className="plan-event" onClick={() => usePlanner.getState().set({ open: true })}>New design</button>
+          <span>Upload a video saying what you want, or pick a ready theme.</span>
         </div>
       )}
       {view !== 'present' && view !== 'tour' && <Compass />}

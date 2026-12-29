@@ -6,11 +6,12 @@
 #   -Phone      a name for the phone that filmed it: its lens is learned once and reused, saving about a minute
 #   -Photo3D   after the event file is ready (about 3 min), also build the photo-like 3D room (about 15 min more).
 #              The design does not need it: it uses the room's size and the filmed path.
+#   -TextFile  what is wanted, typed in a UTF-8 text file, for a video filmed without speaking. The sound is not used.
 #   -Scan      reuse a room already converted (the name of its files in data\out) instead of converting again
 #   -NoScan    only the spoken requirements
 #   -Language  kn, hi or en, if the spoken language is detected wrongly. Kannada, Hindi and English can be mixed.
 #
-# Writes data\out\<name>.event.json. In the app: Plan an event > From a video.
+# Writes data\out\<name>.event.json. In the app: New design > Upload video.
 # Needs ..\ai\.venv and ..\ai\ollama (see ..\ai\README.md), and for the room the WSL setup of make_3d.ps1.
 param(
   [Parameter(Mandatory = $true, Position = 0)][string]$Video,
@@ -22,6 +23,7 @@ param(
   [switch]$NoScan,
   [switch]$Photo3D,
   [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Phone,
+  [string]$TextFile,
   [string]$Python = 'python'
 )
 $ErrorActionPreference = 'Stop'
@@ -61,10 +63,14 @@ try {
     Start-Sleep 8
   }
   try {
-    Write-Host '1. listening to the video'
+    if ($TextFile) { Write-Host '1. reading your message' } else { Write-Host '1. listening to the video' }
     $a = @((Join-Path $ai 'test_video.py'), $Video, '--out', $speech)
     if ($Language) { $a += @('--language', $Language) }
+    if ($TextFile) { $a += @('--text-file', (Resolve-Path -LiteralPath $TextFile).ProviderPath) }
+    # the speech libraries print notes on the error channel: when the output goes to a file, that must not stop the run
+    $ErrorActionPreference = 'Continue'
     & (Join-Path $ai '.venv\Scripts\python.exe') @a
+    $ErrorActionPreference = 'Stop'
     if ($LASTEXITCODE -ne 0) { Write-Warning 'Nothing could be heard. The requirements can be picked in the app.' }
   } finally {
     if ($server) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
@@ -95,7 +101,7 @@ $a = @((Join-Path $PSScriptRoot 'scripts\event_file.py'), '--name', $Name, '--ou
 if ($Scan -and -not $NoScan) { $a += @('--scan', $measured, '--tour', (Join-Path $out "$Scan.tour.json")) }
 & $Python @a
 if ($LASTEXITCODE -ne 0) { throw 'Could not write the event file.' }
-Write-Host ("Ready in {0:n1} min: $event  (in the app: Plan an event > From a video)" -f $clock.Elapsed.TotalMinutes)
+Write-Host ("Ready in {0:n1} min: $event  (in the app: New design > Upload video)" -f $clock.Elapsed.TotalMinutes)
 
 if ($Photo3D -and $made) {
   Write-Host '4. building the photo-like 3D room (about 15 minutes more; the event file above can be used already)'

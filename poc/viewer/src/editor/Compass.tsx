@@ -39,7 +39,7 @@ export function Compass() {
             <path d="M0 -12 L4 0 L-4 0 Z" fill="#e5484d" />
             <path d="M0 12 L4 0 L-4 0 Z" fill="#aab1bd" />
             {(['N', 'E', 'S', 'W'] as const).map((letter, i) => (
-              <text key={letter} transform={`rotate(${i * 90})`} y={-14} textAnchor="middle" fontSize="9" fontWeight="700" fill={letter === 'N' ? '#ff8085' : '#e8eaee'}>
+              <text key={letter} transform={`rotate(${i * 90})`} y={-14} textAnchor="middle" fontSize="9" fontWeight="700" fill={letter === 'N' ? '#c62f35' : '#3a4452'}>
                 {letter}
               </text>
             ))}
@@ -60,7 +60,7 @@ export function Compass() {
               </div>
             </>
           ) : (
-            <span className="muted">Set up your hall first (the Hall button, or Plan an event). Then you can set its direction here.</span>
+            <span className="muted">Set up your hall first (the Hall button, or New design). Then you can set its direction here.</span>
           )}
         </div>
       )}

@@ -1,6 +1,7 @@
 // A design brief: what a manager asked for, in a fixed shape. It is written by hand today; the voice agent (Phase 2)
 // will produce the same thing from speech. It never holds coordinates: the layout engine works those out.
 
+import { pathInHall, type EventFile } from './eventFile';
 import { opposite, type Direction } from '../venue/compass';
 import type { HallSpec } from '../venue/hall';
 import { USUAL, generatePlan, type Answers, type EventType, type Plan, type Seating, type StageType, type ThemeName } from './generate';
@@ -63,4 +64,21 @@ export function planFromBrief(b: DesignBrief, currentHall: HallSpec | null): Pla
   const { wall, facing } = b.stage ?? {};
   if (!('error' in plan) && wall && facing && facing !== opposite(wall)) plan.notes.push(`A stage on the ${wall} side faces ${opposite(wall)}, not ${facing}. I kept it on the ${wall} side.`);
   return plan;
+}
+
+/** A design from a video. North is the way the camera faced when the recording started, so the filmed room and path are
+ *  in those directions. A hall turned to put its stage east or west has its width and length the other way round. */
+export function planFromVideo(b: DesignBrief, filmed: EventFile['filmed'], currentHall: HallSpec | null): { plan: Plan; filmed: EventFile['filmed'] } | { error: string } {
+  let plan = planFromBrief(b, currentHall);
+  if ('error' in plan) return plan;
+  if (!b.hall) return { plan, filmed: [] }; // an existing hall: the filmed walk does not belong to it
+  const turn = (Math.round((plan.hall.bearing ?? 0) / 90) * 90) % 360;
+  if (turn % 180) {
+    plan = planFromBrief({ ...b, hall: { ...b.hall, width: b.hall.length, length: b.hall.width } }, currentHall);
+    if ('error' in plan) return plan;
+  }
+  const c = Math.round(Math.cos((turn * Math.PI) / 180));
+  const s = Math.round(Math.sin((turn * Math.PI) / 180));
+  const turned = ([x, y, z]: [number, number, number]): [number, number, number] => [x * c + z * s, y, z * c - x * s];
+  return { plan, filmed: pathInHall(filmed.map(([eye, look]) => [turned(eye), turned(look)]), plan.hall) };
 }

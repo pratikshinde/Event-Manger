@@ -7,7 +7,7 @@ function LightButton() {
   const evening = useUi((s) => s.light === 'evening');
   return (
     <button className={`big${evening ? ' on' : ''}`} onClick={() => useUi.getState().setLight(evening ? 'day' : 'evening')} title={evening ? 'Back to daylight' : 'See it lit for an evening event'}>
-      {evening ? '☀ Day' : '☾ Evening'}
+      {evening ? 'Day' : 'Evening'}
     </button>
   );
 }
