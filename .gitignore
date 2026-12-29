@@ -57,3 +57,8 @@ server/data/
 
 # The test voice tool (Kokoro, Apache-2.0) and its downloaded model
 ai/tts/
+
+# Android build output and the path to this PC's Android tools
+android/.gradle/
+android/local.properties
+*.apk

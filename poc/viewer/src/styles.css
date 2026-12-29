@@ -277,3 +277,16 @@ button.plan-event:hover:not(:disabled) { background: var(--accent-hover); border
   .quote-actions { display: none; }
   .quote-sheet { max-width: none; padding: 0; }
 }
+
+/* ---------- phones ---------- */
+@media (max-width: 600px) {
+  .app:not(.presenting) { grid-template-columns: minmax(0, 1fr); grid-template-rows: 46px minmax(0, 1fr) auto; grid-template-areas: 'bar' 'view' 'pal'; }
+  /* panels sit under the picture, which stays visible while items are placed */
+  .palette, .inspector { grid-area: pal; width: 100%; max-height: 40vh; border: 0; border-top: 1px solid var(--line); }
+  .viewbar { flex-wrap: wrap; width: max-content; max-width: calc(100% - 12px); gap: 6px; padding: 6px; bottom: 8px; }
+  .viewbar button.big { padding: 8px 10px; }
+  .summary { left: 8px; right: 8px; width: auto; top: auto; bottom: 64px; max-height: 32%; }
+  .caption { max-width: calc(100% - 16px); left: 8px; top: 52px; }
+  .player { bottom: 8px; width: calc(100% - 12px); }
+  .present-top { right: 8px; top: 8px; }
+}
