@@ -25,7 +25,7 @@ const noRaycast = () => null;
 
 // ---------- one design item ----------
 
-const ItemView = memo(function ItemView({ item, ghost = false }: { item: SceneItem; ghost?: boolean }) {
+export const ItemView = memo(function ItemView({ item, ghost = false }: { item: SceneItem; ghost?: boolean }) {
   const type = getDecor(item.typeId);
   const select = useEditor((s) => s.select);
   useEditor((s) => s.hall); // re-seat items when the venue changes
@@ -171,7 +171,7 @@ function Stats() {
 }
 
 /** Soft image-based lighting from a built-in room, so glossy balloons and metal pillars get real reflections. */
-function Environ() {
+export function Environ() {
   const { gl, scene } = useThree();
   const evening = useUi((s) => s.light === 'evening');
   useEffect(() => {

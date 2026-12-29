@@ -1,3 +1,4 @@
+import { PhotoView } from './planner/PhotoView';
 import { useEffect } from 'react';
 import { Projects } from './account/Projects';
 import { Inspector } from './editor/Inspector';
@@ -5,6 +6,7 @@ import { Palette } from './editor/Palette';
 import { Toolbar } from './editor/Toolbar';
 import { Viewport } from './editor/Viewport';
 import { Planner, usePlanner } from './planner/Planner';
+import { PhotoScanBar } from './planner/PhotoScanBar';
 import { isPreview, useEditor } from './scene/store';
 import { useScan } from './scan/scanStore';
 import { useUi } from './ui';
@@ -66,6 +68,8 @@ export default function App() {
       <Viewport />
       {!presenting && (selected || list) && <Inspector />}
       {!presenting && <Planner />}
+      {!presenting && <PhotoScanBar />}
+      {!presenting && <PhotoView />}
       {!presenting && <Projects />}
       {!presenting && pricing === 'list' && <PriceList />}
       {!presenting && pricing === 'quote' && <QuoteSheet />}

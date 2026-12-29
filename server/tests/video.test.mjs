@@ -12,12 +12,18 @@ const dir = mkdtempSync(join(tmpdir(), 'venue3d-video-'));
 const uploadDir = join(dir, 'uploads');
 let finish; // ends the pretend pipeline with an exit code
 let lastTyped; // the typed words the pipeline was given
+let lastPhoto; // writes what a run with a photo scan writes half way
 const video = createVideoJobs({
   uploadDir,
   outDir: dir,
   minFree: 0,
   maxBytes: 1000,
-  run: ({ name, textFile, log }) => ({
+  run: ({ name, textFile, photo, log }) => ({
+    photoLog: photo && (lastPhoto = () => {
+      writeFileSync(join(dir, `${name}.event.json`), JSON.stringify({ format: 'venue3d-event', name }));
+      writeFileSync(log, '5. building the photo-like 3D room');
+      return () => writeFileSync(join(dir, `${name}-3d.venue.splat`), 'splats');
+    }),
     typed: (lastTyped = textFile ? readFileSync(textFile, 'utf8') : ''),
     done: new Promise((resolve) => {
       writeFileSync(log, 'measuring');
@@ -89,8 +95,25 @@ test('a failed or cancelled run says so', async () => {
   assert.equal((await status(local, stopped.id)).state, 'cancelled');
 });
 
+test('the design is handed over before the photo scan is finished, and the scan is served after', async () => {
+  const res = await fetch(`${local}/api/video?filename=hall.mp4&photo=1`, { method: 'POST', body: 'a video', headers: { 'Content-Type': 'application/octet-stream' } });
+  const { id } = await res.json();
+  const scanned = lastPhoto();
+  const early = await status(local, id);
+  assert.deepEqual([early.state, early.scan, early.result.format], ['working', 'building', 'venue3d-event']);
+  assert.equal((await fetch(`${local}/api/video/${id}/scan`)).status, 404, 'not before it is finished');
+  scanned();
+  finish(0);
+  await settle();
+  assert.equal((await status(local, id)).scan, 'ready');
+  assert.equal(await (await fetch(`${local}/api/video/${id}/scan`)).text(), 'splats');
+  assert.equal((await fetch(`${hosted}/api/video/${id}/scan`)).status, 401);
+});
+
 test('what is refused', async () => {
   assert.equal((await upload(hosted)).status, 401, 'a hosted server needs a sign-in');
+  assert.equal((await (await fetch(`${hosted}/api/me`)).json()).uploadNeedsSignIn, true, 'and says so before a video is picked');
+  assert.equal((await (await fetch(`${local}/api/me`)).json()).uploadNeedsSignIn, false);
   assert.equal((await upload(local, { headers: { Origin: 'http://elsewhere.example' } })).status, 403);
   assert.equal((await upload(local, { type: 'text/plain' })).status, 415);
   assert.equal((await upload(local, { name: 'script.ps1' })).status, 400);

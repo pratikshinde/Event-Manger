@@ -4,6 +4,8 @@
 import type { HallSpec } from '../venue/hall';
 import type { DesignBrief } from './brief';
 import { THEMES, USUAL, type EventType } from './generate';
+import { readLook, type RoomLook } from './roomLook';
+import { readPhotos, type Photo } from './photos';
 
 type V3 = [number, number, number];
 
@@ -16,6 +18,12 @@ export interface EventFile {
   /** estimated room size in metres */
   room?: { width: number; length: number; height: number };
   filmed: [V3, V3][];
+  /** what the room looked like */
+  look?: RoomLook;
+  /** real pictures from the video, as the camera saw them */
+  photos?: Photo[];
+  /** the middle of the room [x, z] in the camera's frame, when the walls were found */
+  middle?: [number, number];
   /** the room could not be followed well, so its size is probably wrong */
   unsure?: boolean;
 }
@@ -29,7 +37,7 @@ const LISTS = {
   atEntrance: ['carpet', 'sign', 'gate', 'planters', 'lamps'],
   catering: ['counter', 'water'],
 } as const;
-const STAGES = ['none', 'platform', 'mandap', 'royal', 'jhoola', 'sweetheart', 'led', 'round', 'runway'];
+const STAGES = ['none', 'platform', 'mandap', 'royal', 'jhoola', 'cradle', 'sweetheart', 'led', 'round', 'runway'];
 const SEATING = ['rows', 'round', 'banquet', 'floor', 'standing'];
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -67,6 +75,9 @@ export function parseEventFile(input: unknown): EventFile | { error: string } {
     said: readBrief(d.brief),
     ...(w && l && h && { room: { width: w, length: l, height: h } }),
     ...(d.unsure === true && { unsure: true }),
+    ...(readLook(d.look) && { look: readLook(d.look) }),
+    ...(Array.isArray(d.middle) && d.middle.length === 2 && d.middle.every((v: unknown) => Number.isFinite(v)) && { middle: d.middle as [number, number] }),
+    ...(readPhotos(d.photos).length && { photos: readPhotos(d.photos) }),
     filmed: Array.isArray(d.filmed) ? d.filmed.filter((s: any) => Array.isArray(s) && s.length === 2 && point(s[0]) && point(s[1])).slice(0, 400) : [],
   };
 }

@@ -727,7 +727,51 @@ registerDecor({
 
 // ---------- flower swing stage (point) ----------
 
-function JhoolaView({ item }: { item: SceneItem }) {
+/** A baby's cradle hung on the swing's ropes, for a naming ceremony: a wooden bed with rails, mattress and pillow. */
+function Cradle({ cloth, trim }: { cloth: string; trim: string }) {
+  const wood = '#8a5a2b';
+  return (
+    <group position={[0, 0, -0.25]}>
+      <Box p={[0, 0.72, 0]} s={[1.6, 0.08, 0.72]} c={wood} r={0.45} round={0.03} />
+      <Box p={[0, 0.82, 0]} s={[1.48, 0.12, 0.62]} c="#fff6e8" r={0.9} round={0.05} />
+      <Box p={[-0.52, 0.92, 0]} s={[0.3, 0.1, 0.42]} c={trim} r={0.85} round={0.05} />
+      <Box p={[0.18, 0.9, 0]} s={[0.9, 0.08, 0.56]} c={cloth} r={0.85} round={0.04} />
+      {[-0.34, 0.34].map((z) => (
+        <group key={z}>
+          <Box p={[0, 1.12, z]} s={[1.6, 0.05, 0.05]} c="#c9a24d" m={0.6} r={0.35} />
+          {Array.from({ length: 11 }, (_, i) => (
+            <Box key={i} p={[-0.75 + i * 0.15, 0.93, z]} s={[0.035, 0.36, 0.035]} c={wood} r={0.5} />
+          ))}
+        </group>
+      ))}
+      {[-0.79, 0.79].map((x) => (
+        <Box key={x} p={[x, 0.98, 0]} s={[0.07, 0.5, 0.74]} c={wood} r={0.45} round={0.02} />
+      ))}
+      <Swag width={1.6} drop={0.24} color={cloth} position={[0, 0.69, 0.38]} spans={2} />
+    </group>
+  );
+}
+
+registerDecor({
+  id: 'stageCradle',
+  name: 'Cradle stage',
+  category: 'Stages',
+  blurb: 'Decorated cradle for a naming ceremony',
+  hint: 'Click to place',
+  placement: 'point',
+  defaultSpan: [0, 0],
+  params: [
+    pNum('scale', 'Size', 0.6, 1.5, 0.05, 1, '×'),
+    pColor('clothColor', 'Cradle cloth', '#f48fb1'),
+    pColor('flower1', 'Marigold', '#ff8f1f'),
+    pColor('flower2', 'Marigold 2', '#ffc61a'),
+  ],
+  render: (item) => <JhoolaView item={item} cradle />,
+  quote: (item) => [{ label: 'Cradle stage', amount: 480 * num(item, 'scale') }],
+  summary: (item) => `${(4.3 * num(item, 'scale')).toFixed(1)} m wide`,
+});
+
+function JhoolaView({ item, cradle }: { item: SceneItem; cradle?: boolean }) {
   const s = num(item, 'scale');
   const c1 = str(item, 'flower1');
   const c2 = str(item, 'flower2');
@@ -777,6 +821,8 @@ function JhoolaView({ item }: { item: SceneItem }) {
         <MangoLeaves a={[-2.2, 2.9, -0.9]} b={[2.2, 2.9, -0.9]} size={0.22} />
       </group>
       <Blooms blooms={flowers} colors={[c1, c2, '#3f7d2e']} />
+      {cradle ? <Cradle cloth={cloth} trim={c2} /> : (
+      <>
       {/* the swing seat with cushions */}
       <Box p={[0, 0.82, -0.25]} s={[1.75, 0.1, 0.66]} c="#8a5a2b" r={0.5} round={0.03} />
       <Box p={[0, 0.93, -0.25]} s={[1.6, 0.14, 0.6]} c={cloth} r={0.85} round={0.065} />
@@ -784,6 +830,8 @@ function JhoolaView({ item }: { item: SceneItem }) {
         <Box key={x} p={[x, 1.14, -0.44]} s={[0.4, 0.34, 0.13]} c={c2} r={0.85} round={0.06} rot={[-0.2, 0, 0]} />
       ))}
       <Swag width={1.75} drop={0.3} color={cloth} position={[0, 0.79, 0.09]} spans={2} />
+      </>
+      )}
       {[-1, 1].map((sx) => (
         <group key={sx}>
           <BrassLamp p={[sx * 1.75, 0.25, 0.45]} h={1.05} />

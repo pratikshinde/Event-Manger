@@ -15,6 +15,7 @@ export const READY: { event: EventType; name: string; message: string }[] = [
   { event: 'Mehendi', name: 'Mehendi', message: 'Welcome to our mehendi' },
   { event: 'Sangeet', name: 'Sangeet night', message: 'Welcome to our sangeet' },
   { event: 'Birthday', name: 'Balloon birthday', message: 'Happy Birthday' },
+  { event: 'Naming ceremony', name: 'Naming ceremony', message: 'Welcome to our naming ceremony' },
   { event: 'Corporate', name: 'Corporate event', message: 'Welcome' },
 ];
 

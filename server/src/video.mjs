@@ -20,11 +20,13 @@ export class VideoError extends Error {
 
 /** Starts the pipeline. Returns { done: Promise<exit code>, stop() }. */
 function powershell(script) {
-  return ({ video, name, rotate, phone, textFile, log }) => {
+  return ({ video, name, rotate, phone, textFile, silent, photo, log }) => {
     const args = ['-NoProfile', '-NonInteractive', '-File', script, '-Video', video, '-Name', name];
     if (rotate) args.push('-Rotate', rotate);
     if (phone) args.push('-Phone', phone);
     if (textFile) args.push('-TextFile', textFile);
+    if (silent) args.push('-Silent');
+    if (photo) args.push('-Photo3D');
     const out = openSync(log, 'w');
     const child = spawn('powershell.exe', args, { stdio: ['ignore', out, out], windowsHide: true });
     closeSync(out);
@@ -50,6 +52,14 @@ export function createVideoJobs({ script, uploadDir, outDir, run, minFree = MIN_
   const jobs = new Map(); // id -> job, for this run of the server
   let busy = false;
 
+  const scanFile = (job) => join(outDir, `${job.name}-3d.venue.splat`);
+  const readResult = (job) => {
+    const result = JSON.parse(readFileSync(join(outDir, `${job.name}.event.json`), 'utf8'));
+    // the converter could not follow much of the film: its room size is not to be trusted
+    if (readFileSync(job.log, 'utf8').includes('COLMAP placed only')) result.unsure = true;
+    return result;
+  };
+
   const view = (job) => {
     let said = '';
     try {
@@ -57,14 +67,24 @@ export function createVideoJobs({ script, uploadDir, outDir, run, minFree = MIN_
     } catch {
       /* nothing written yet */
     }
+    // the design can be made as soon as the event file is written; the photo scan goes on for many minutes after it
+    if (job.photo && job.state === 'working' && !job.result && said.includes('5. building the photo')) {
+      try {
+        job.result = readResult(job);
+      } catch {
+        /* not there yet */
+      }
+    }
+    const scan = !job.photo ? '' : job.state === 'working' ? 'building' : job.state === 'done' && existsSync(scanFile(job)) ? 'ready' : 'failed';
     const words = job.typed ? 'Reading your message' : 'Listening to the video';
-    const step = job.state !== 'working' ? '' : said.includes('2. waiting for the room') ? 'Finishing the room measurement' : `${words} and measuring the room`;
+    const step = job.state !== 'working' ? '' : said.includes('3. drawing the room') ? 'Drawing your room' : job.silent ? 'Measuring the room' : said.includes('2. waiting for the room') ? 'Finishing the room measurement' : `${words} and measuring the room`;
     return {
       id: job.id,
       state: job.state,
       step,
       seconds: Math.round(((job.ended ?? Date.now()) - job.started) / 1000),
       ...(job.result && { result: job.result }),
+      ...(scan && { scan }),
       ...(job.error && { error: job.error }),
     };
   };
@@ -82,7 +102,7 @@ export function createVideoJobs({ script, uploadDir, outDir, run, minFree = MIN_
     },
 
     /** saves the request body as a video and starts on it */
-    async add(req, { owner, filename, rotate = '', phone = '', message = '' }) {
+    async add(req, { owner, filename, rotate = '', phone = '', message = '', silent = false, photo = false }) {
       if (!available) throw new VideoError(503, 'This server cannot process videos.');
       if (busy) throw new VideoError(409, 'Another video is being processed. Try again in a few minutes.');
       const kind = extname(String(filename)).toLowerCase();
@@ -121,11 +141,11 @@ export function createVideoJobs({ script, uploadDir, outDir, run, minFree = MIN_
         throw new VideoError(400, 'The upload was interrupted.');
       }
 
-      const job = { id, owner, state: 'working', typed: !!message, started: Date.now(), log: logFile };
+      const job = { id, owner, state: 'working', typed: !!message, silent, photo, name, started: Date.now(), log: logFile };
       jobs.set(id, job);
       const textFile = message ? join(uploadDir, `${name}.txt`) : '';
       if (textFile) writeFileSync(textFile, message, 'utf8');
-      const work = start({ video, name, rotate, phone, textFile, log: logFile });
+      const work = start({ video, name, rotate, phone, textFile, silent, photo, log: logFile });
       job.stop = work.stop;
       log('video-started', { job: id });
       void work.done.then((code) => {
@@ -135,10 +155,10 @@ export function createVideoJobs({ script, uploadDir, outDir, run, minFree = MIN_
         if (textFile) rmSync(textFile, { force: true });
         if (job.state === 'cancelled') return;
         try {
-          if (code !== 0) throw new Error(`exit ${code}`);
-          job.result = JSON.parse(readFileSync(join(outDir, `${name}.event.json`), 'utf8'));
-          // the converter could not follow much of the film: its room size is not to be trusted
-          if (readFileSync(logFile, 'utf8').includes('COLMAP placed only')) job.result.unsure = true;
+          // once the requirements and size are written, a failure of the photo scan after them does not lose them
+          if (code !== 0 && !job.result) throw new Error(`exit ${code}`);
+          job.result ??= readResult(job);
+          if (job.photo && !existsSync(scanFile(job))) log('video-scan-failed', { job: id, file: logFile });
           job.state = 'done';
         } catch (e) {
           job.state = 'failed';
@@ -150,6 +170,13 @@ export function createVideoJobs({ script, uploadDir, outDir, run, minFree = MIN_
     },
 
     get: (id, owner) => view(mine(id, owner)),
+
+    /** where the finished photo scan is */
+    scan(id, owner) {
+      const job = mine(id, owner);
+      if (job.state !== 'done' || !job.photo || !existsSync(scanFile(job))) throw new VideoError(404, 'There is no photo scan for this video.');
+      return scanFile(job);
+    },
 
     cancel(id, owner) {
       const job = mine(id, owner);

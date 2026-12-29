@@ -9,9 +9,9 @@ import type { SceneItem } from '../scene/schema';
 import { capital, degreesOf, hallBearing, opposite, wallDirection, wallTowards, type Direction } from '../venue/compass';
 import { WALL_NAMES, WALL_T, mainDoorX, onWall, parseHall, planToWorld, stageRect, wallFrame, wallLength, type HallSpec, type WallName } from '../venue/hall';
 
-export type EventType = 'Wedding' | 'Reception' | 'Engagement' | 'Haldi' | 'Mehendi' | 'Sangeet' | 'Birthday' | 'Corporate';
+export type EventType = 'Wedding' | 'Reception' | 'Engagement' | 'Haldi' | 'Mehendi' | 'Sangeet' | 'Birthday' | 'Naming ceremony' | 'Corporate';
 export type Seating = 'rows' | 'round' | 'banquet' | 'floor' | 'standing';
-export type StageType = 'none' | 'platform' | 'mandap' | 'royal' | 'jhoola' | 'sweetheart' | 'led' | 'round' | 'runway';
+export type StageType = 'none' | 'platform' | 'mandap' | 'royal' | 'jhoola' | 'cradle' | 'sweetheart' | 'led' | 'round' | 'runway';
 
 export interface Answers {
   eventType: EventType;
@@ -63,6 +63,7 @@ export const USUAL: Record<EventType, { stage: StageType; theme: ThemeName; seat
   Mehendi: { stage: 'jhoola', theme: 'Mehendi green', seating: 'floor', balloons: [], florals: [], lights: [], entrance: ['sign'], traditional: ['toran', 'rangoli', 'urli', 'umbrellas', 'lanterns'] },
   Sangeet: { stage: 'royal', theme: 'Peacock blue', seating: 'round', balloons: [], florals: [], lights: ['fairy', 'uplighters'], entrance: ['carpet', 'sign'], traditional: ['toran', 'lamps', 'lanterns'] },
   Birthday: { stage: 'platform', theme: 'Pastel', seating: 'round', balloons: ['arch', 'garland', 'columns'], florals: [], lights: ['fairy'], entrance: ['sign'], traditional: [] },
+  'Naming ceremony': { stage: 'cradle', theme: 'Pink & white', seating: 'rows', balloons: ['arch'], florals: [], lights: ['fairy'], entrance: ['sign'], traditional: ['toran', 'rangoli', 'lamps', 'banana', 'urli'] },
   Corporate: { stage: 'led', theme: 'Blue & silver', seating: 'rows', balloons: [], florals: [], lights: ['uplighters'], entrance: ['sign', 'planters'], traditional: [] },
 };
 
@@ -239,10 +240,10 @@ export function generatePlan(a: Answers, currentHall: HallSpec | null): Plan | {
     const z = fixed ? stageMid : stageBack + depth / 2;
     add('stageRoyal', cx, z, { height: ph, backdropHeight: Math.round(bh * 10) / 10, drapeColor: t.deep, sofaColor: t.deep }, [clamp(sw, 4, 11), fixed ? sd : depth]);
     stageFront = Math.max(stageFront, z + (fixed ? sd : depth) / 2);
-  } else if (stage === 'jhoola') {
-    const scale = Math.round(clamp(Math.min(sw / 4.4, headroom / 3.3), 0.6, 1.25) * 20) / 20;
+  } else if (stage === 'jhoola' || stage === 'cradle') {
+    const scale = Math.round(clamp(Math.min(sw / 4.4, headroom / 3.3, L / 11), 0.6, 1.25) * 20) / 20;
     const z = fixed ? stageMid : Math.max(stageMid, -L / 2 + 2.2 * scale + 0.1);
-    add('stageJhoola', cx, z, { scale, clothColor: t.deep });
+    add(stage === 'cradle' ? 'stageCradle' : 'stageJhoola', cx, z, { scale, clothColor: t.deep });
     stageFront = Math.max(stageFront, z + 2.15 * scale);
   } else if (stage === 'mandap') {
     const size = clamp(Math.min(sw, sd), 3, 5);
@@ -406,10 +407,10 @@ export function generatePlan(a: Answers, currentHall: HallSpec | null): Plan | {
   const rows = () => {
     const SP = 0.5;
     /** the chairs with rows this far apart, added to any seats already there */
-    const fill = (RG: number) => {
+    const fill = (RG: number, from = front, to = back) => {
       const before = seats;
       const open: { x: number; n: number; z: number; rows: number }[] = [];
-      for (let z = front + RG / 2; z + RG / 2 <= back + 1e-6 && seats < guests; z += RG) {
+      for (let z = from + RG / 2; z + RG / 2 <= to + 1e-6 && seats < guests; z += RG) {
         const cuts = [
           ...pillars.filter((p) => Math.abs(p.z - z) < p.r + 0.45).map((p) => [p.x - p.r - 0.25, p.x + p.r + 0.25] as P2),
           ...clear.filter((c) => z + 0.45 > c.z0 && z - 0.45 < c.z1).map((c) => [c.x0, c.x1] as P2),
@@ -451,6 +452,14 @@ export function generatePlan(a: Answers, currentHall: HallSpec | null): Plan | {
       if (close.total > best.total) {
         best = close;
         notes.push('The rows are closer together than usual, so that more people can sit.');
+      }
+    }
+    // still short: use the walking space in front of the stage and at the back, which a few guests matter more than
+    if (best.total < guests) {
+      const tight = fill(0.75, front - (small ? 0.2 : 1.1), L / 2 - 0.3);
+      if (tight.total > best.total) {
+        best = tight;
+        notes.push('The space is tight, so the chairs are closer to the stage and the back wall than usual.');
       }
     }
     const { open, RG } = best;
@@ -599,7 +608,7 @@ export function generatePlan(a: Answers, currentHall: HallSpec | null): Plan | {
   }
   if (has(extra, 'lamps')) {
     addAtDoor('brassLamps', doorX, outside + 1, { spacing: doorW + 1.2 }, [doorW + 1.2, 0]);
-    if (stage !== 'none' && stage !== 'royal' && stage !== 'jhoola') {
+    if (stage !== 'none' && stage !== 'royal' && stage !== 'jhoola' && stage !== 'cradle') {
       const half = Math.min(wide / 2 + 0.4, W / 2 - 0.4);
       add('brassLamps', cx, stageFront + 0.3, { spacing: half * 2 }, [half * 2, 0]);
     }

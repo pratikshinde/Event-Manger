@@ -39,7 +39,7 @@ def maybe(schema):
     return {"anyOf": [schema, {"type": "null"}]}
 
 
-EVENTS = ["Wedding", "Reception", "Engagement", "Haldi", "Mehendi", "Sangeet", "Birthday", "Corporate"]
+EVENTS = ["Wedding", "Reception", "Engagement", "Haldi", "Mehendi", "Sangeet", "Birthday", "Naming ceremony", "Corporate"]
 THEMES = ["Rani pink & gold", "Maroon & ivory", "Haldi yellow", "Mehendi green", "Peacock blue", "Pink & white", "Red & gold", "Blue & silver", "Pastel", "Marigold & green"]
 
 
@@ -49,7 +49,7 @@ SCHEMA = obj({
     "hall": maybe(obj({"width": {"type": "number"}, "length": {"type": "number"}, "height": {"type": "number"}})),
     "entrance": maybe(one_of(*DIRECTIONS)),
     "facingFromDoor": maybe(one_of(*DIRECTIONS)),
-    "stage": obj({"type": maybe(one_of("no stage", "platform", "mandap", "royal", "jhoola", "sweetheart", "led", "round", "runway")), "wall": maybe(one_of(*DIRECTIONS)), "facing": maybe(one_of(*DIRECTIONS))}),
+    "stage": obj({"type": maybe(one_of("no stage", "platform", "mandap", "royal", "jhoola", "cradle", "sweetheart", "led", "round", "runway")), "wall": maybe(one_of(*DIRECTIONS)), "facing": maybe(one_of(*DIRECTIONS))}),
     "seating": maybe(one_of("rows", "round", "banquet", "floor", "standing")),
     "theme": maybe(one_of(*THEMES)),
     "photoWall": maybe(obj({"kind": maybe(one_of("flowers", "balloons")), "wall": maybe(one_of(*DIRECTIONS))})),
@@ -77,11 +77,11 @@ Rules:
 - stage.type "no stage" only when they say they do not want a stage. A stage of unstated type is null.
 
 Fields:
-- event: {", ".join(EVENTS)}. Haldi is the turmeric ceremony.
+- event: {", ".join(EVENTS)}. Haldi is the turmeric ceremony. A naming ceremony (namakarana, namkaran, cradle ceremony) names a baby: it is not a wedding.
 - guests: how many people are coming
 - hall: size in metres. entrance: the side of the hall the main door is on, when they name that side
 - facingFromDoor: the direction they face while standing at the main door looking in
-- stage.type: platform, mandap (the wedding canopy), royal (throne stage with arches), jhoola (flower swing),
+- stage.type: platform, mandap (the wedding canopy), royal (throne stage with arches), jhoola (flower swing), cradle (for a baby),
   sweetheart (sofa), led (screen), round, runway (walkway from the stage)
 - seating: rows (chairs), round (round tables), banquet (long dining tables), floor (sitting on the floor),
   standing (standing tables)
@@ -111,6 +111,7 @@ def said(value):
 
 # Plain words the translation or the model sometimes loses. They are searched in the speech as said and as translated, and
 # only fill what the model left empty. "Haldi yellow" and "Mehendi green" are colours, not the ceremony.
+NAMING = r"nam(?:e|ing) ?ceremony|cradle ceremony|nam[ae] ?karan|नामकरण|ನಾಮಕರಣ|ತೊಟ್ಟಿಲು"
 EVENT_WORDS = {
     "Wedding": r"wedding|marriage|shaadi|शादी|विवाह|ಮದುವೆ",
     "Reception": r"reception|रिसेप्शन|ರಿಸೆಪ್ಷನ್",
@@ -119,6 +120,7 @@ EVENT_WORDS = {
     "Mehendi": r"(?:mehe?ndi|मेहंदी|ಮೆಹಂದಿ)(?!\s*(?:green|colou?r|हर|ಹಸಿರು))",
     "Sangeet": r"sangeet|संगीत|ಸಂಗೀತ್",
     "Birthday": r"birth ?day|बर्थ|जन्मदिन|ಬರ್ತ್|ಹುಟ್ಟು ?ಹಬ್ಬ",
+    "Naming ceremony": NAMING,
     "Corporate": r"corporate|conference|कॉर्पोरेट|ಕಾರ್ಪೊರೇಟ್",
 }
 # speech recognition often hears "board" as "bowl"
@@ -129,10 +131,16 @@ NOT_WANTED = r"(?:\b(?:no|not|without|don't want)\b[^.।]{0,20}" + WELCOME_BOAR
 def heard_words(brief: dict, spoken: str) -> dict:
     """Fill what plain words say and the model missed."""
     spoken = spoken.lower().replace("\u200c", "")
+    if re.search(NAMING, spoken):
+        brief["event"] = "Naming ceremony"  # said in so many words: the model tends to make a wedding of it
     if "event" not in brief:
         events = [name for name, words in EVENT_WORDS.items() if re.search(words, spoken)]
         if len(events) == 1:  # two different events named: leave it to the person
             brief["event"] = events[0]
+    # "the stage on the north side" says where the stage goes, not that it is a bare platform: the event's usual one stands there
+    stage = brief.get("stage", {})
+    if stage.get("type") == "platform" and not re.search(r"platform|(?:plain|simple) stage|प्लेटफ|ಪ್ಲಾಟ್", spoken):
+        del stage["type"]
     # "put a welcome board" asks for the board; its name is not what is written on it
     if re.fullmatch(WELCOME_BOARD, str(brief.get("message", "")).strip().lower().replace("\u200c", "")):
         del brief["message"]

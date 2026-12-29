@@ -85,7 +85,7 @@ export function buildStops(items: SceneItem[], hall: HallSpec | null): Stop[] {
         ? num(stage, 'size')
         : stage.typeId === 'stageRound'
           ? num(stage, 'diameter')
-          : (stage.typeId === 'stageJhoola' ? 4.3 : 3.6) * num(stage, 'scale');
+          : (stage.typeId === 'stageJhoola' || stage.typeId === 'stageCradle' ? 4.3 : 3.6) * num(stage, 'scale');
 
   // Views are described as the stage sees them: `fwd` metres out in front of it and `side` metres to the right
   // (as seen by someone looking at it), so they work whichever wall the stage stands against.
@@ -122,7 +122,7 @@ export function buildStops(items: SceneItem[], hall: HallSpec | null): Stop[] {
   });
 
   // the swing stands on a wide round platform, so stop further back from it
-  const walkEnd = Math.min(reach - 2, clamp(stageWidth * 0.6, 2.5, 6) + (stage?.typeId === 'stageJhoola' ? 1.8 : 0));
+  const walkEnd = Math.min(reach - 2, clamp(stageWidth * 0.6, 2.5, 6) + (stage?.typeId === 'stageJhoola' || stage?.typeId === 'stageCradle' ? 1.8 : 0));
   stops.push({
     title: 'Walking in',
     text: stage ? 'From the door towards the stage' : 'From the door into the hall',

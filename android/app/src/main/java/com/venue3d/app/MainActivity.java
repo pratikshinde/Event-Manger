@@ -9,6 +9,9 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.webkit.ConsoleMessage;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -18,6 +21,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 
 /** The website, shown full screen. It asks once for the address of the PC that runs the server. */
 public class MainActivity extends Activity {
@@ -28,6 +32,10 @@ public class MainActivity extends Activity {
     private SharedPreferences settings;
     private ValueCallback<Uri[]> picking;
     private AlertDialog asking;
+    private TextView status; // never a blank screen: what is happening is written over it until the page is up
+    private String problem = "";
+    private boolean failed;
+    private final Runnable tooLong = () -> fail("No answer from the PC. Check the address, and that the phone is not on a guest network.");
 
     @Override
     protected void onCreate(Bundle state) {
@@ -42,6 +50,14 @@ public class MainActivity extends Activity {
 
         web.setWebViewClient(new WebViewClient() {
             @Override
+            public void onPageFinished(WebView view, String url) {
+                if (failed) return;
+                status.removeCallbacks(tooLong);
+                status.setText("Starting the app...");
+                status.postDelayed(MainActivity.this::checkStarted, 4000);
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 // only our own server is shown inside the app
                 Uri to = request.getUrl();
@@ -51,10 +67,16 @@ public class MainActivity extends Activity {
 
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (request.isForMainFrame()) askAddress("Could not reach the PC. Check that the server is running and the phone is on the same Wi-Fi.");
+                if (request.isForMainFrame()) fail("Could not reach the PC (" + error.getDescription() + "). Check that the server is running and the phone is on the same Wi-Fi.");
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage message) {
+                if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) problem = message.message();
+                return false;
+            }
+
             // the "Upload video" button
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
@@ -79,11 +101,47 @@ public class MainActivity extends Activity {
         frame.setBackgroundColor(Color.WHITE);
         frame.setFitsSystemWindows(true);
         frame.addView(web);
+        status = new TextView(this);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(48, 48, 48, 48);
+        status.setTextColor(Color.BLACK);
+        status.setBackgroundColor(Color.WHITE);
+        status.setOnClickListener(v -> askAddress("Type the address shown on your PC."));
+        frame.addView(status);
         setContentView(frame);
 
         String address = settings.getString(ADDRESS, "");
-        if (address.isEmpty()) askAddress("Type the address shown on your PC.");
-        else web.loadUrl(address);
+        if (Uri.parse(address).getAuthority() == null) askAddress("Type the address shown on your PC.");
+        else open(address);
+    }
+
+    private void open(String address) {
+        failed = false;
+        problem = "";
+        status.removeCallbacks(tooLong);
+        status.setText("Connecting to " + address + "\n\nTap to change the address.");
+        status.setVisibility(View.VISIBLE);
+        status.postDelayed(tooLong, 15000);
+        web.loadUrl(address);
+    }
+
+    private void fail(String why) {
+        failed = true;
+        status.removeCallbacks(tooLong);
+        status.setText(why + "\n\nTap to change the address.");
+        status.setVisibility(View.VISIBLE);
+    }
+
+    /** the page arrived: did the website actually appear? */
+    private void checkStarted() {
+        web.evaluateJavascript("document.getElementById('root') ? document.getElementById('root').childElementCount : -1", count -> {
+            if ("-1".equals(count)) fail("That address did not give the Venue Designer website.");
+            else if ("0".equals(count)) {
+                android.content.pm.PackageInfo engine = WebView.getCurrentWebViewPackage();
+                fail("The website could not start on this phone.\n" + problem + "\n\nWebView " + (engine == null ? "unknown" : engine.versionName)
+                        + ". Update \"Android System WebView\" in the Play Store and try again.");
+            } else status.setVisibility(View.GONE);
+        });
     }
 
     private void askAddress(String message) {
@@ -100,8 +158,15 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Connect", (dialog, which) -> {
                     String typed = box.getText().toString().trim();
                     if (!typed.startsWith("http://") && !typed.startsWith("https://")) typed = "http://" + typed;
+                    Uri to = Uri.parse(typed);
+                    if (to.getHost() == null || to.getHost().isEmpty()) {
+                        box.post(() -> askAddress("That is not a complete address. It looks like 192.168.1.5:8787"));
+                        return;
+                    }
+                    // a home address typed without the port means our server's usual one
+                    if (to.getScheme().equals("http") && to.getPort() == -1) typed = "http://" + to.getHost() + ":8787";
                     settings.edit().putString(ADDRESS, typed).apply();
-                    web.loadUrl(typed);
+                    open(typed);
                 })
                 .show();
     }

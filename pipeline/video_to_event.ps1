@@ -7,6 +7,7 @@
 #   -Photo3D   after the event file is ready (about 3 min), also build the photo-like 3D room (about 15 min more).
 #              The design does not need it: it uses the room's size and the filmed path.
 #   -TextFile  what is wanted, typed in a UTF-8 text file, for a video filmed without speaking. The sound is not used.
+#   -Silent    a video with no directions: nothing is listened to, and the app asks in a chat instead
 #   -Scan      reuse a room already converted (the name of its files in data\out) instead of converting again
 #   -NoScan    only the spoken requirements
 #   -Language  kn, hi or en, if the spoken language is detected wrongly. Kannada, Hindi and English can be mixed.
@@ -24,6 +25,7 @@ param(
   [switch]$Photo3D,
   [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Phone,
   [string]$TextFile,
+  [switch]$Silent,
   [string]$Python = 'python'
 )
 $ErrorActionPreference = 'Stop'
@@ -57,12 +59,13 @@ try {
   # what was said. The speech and language models run one after the other.
   $speech = Join-Path $out "$Name.speech.json"
   $server = $null
-  if (-not (Get-NetTCPConnection -LocalPort 11435 -State Listen -ErrorAction SilentlyContinue)) {
+  if (-not $Silent -and -not (Get-NetTCPConnection -LocalPort 11435 -State Listen -ErrorAction SilentlyContinue)) {
     $env:OLLAMA_MODELS = Join-Path $ai 'ollama'; $env:OLLAMA_HOST = '127.0.0.1:11435'
     $server = Start-Process ollama -ArgumentList 'serve' -WindowStyle Hidden -PassThru
     Start-Sleep 8
   }
   try {
+    if ($Silent) { Write-Host '1. no spoken directions to listen to' } else {
     if ($TextFile) { Write-Host '1. reading your message' } else { Write-Host '1. listening to the video' }
     $a = @((Join-Path $ai 'test_video.py'), $Video, '--out', $speech)
     if ($Language) { $a += @('--language', $Language) }
@@ -72,6 +75,7 @@ try {
     & (Join-Path $ai '.venv\Scripts\python.exe') @a
     $ErrorActionPreference = 'Stop'
     if ($LASTEXITCODE -ne 0) { Write-Warning 'Nothing could be heard. The requirements can be picked in the app.' }
+    }
   } finally {
     if ($server) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
   }
@@ -96,15 +100,46 @@ try {
   if ($measuring -and -not $measuring.HasExited) { & taskkill.exe /T /F /PID $measuring.Id | Out-Null }
 }
 
-# 3. one file for the app
+# real pictures with their camera places (from the camera step), how far away things are in them, and so where the walls are
+$photos = Join-Path $out "$Scan.photos.json"
+if ($Scan -and -not $NoScan -and (Test-Path $photos)) {
+  $ErrorActionPreference = 'Continue'
+  & (Join-Path $ai '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'scripts\photo_depth.py') $photos $measured
+  $ErrorActionPreference = 'Stop'
+}
+
+# the room as it looked (doors, windows, colours, furniture), so the app can build it cleanly
+$look = Join-Path $out "$Name.look.json"
+$tour = Join-Path $out "$Scan.tour.json"
+if ($Scan -and -not $NoScan -and (Test-Path $tour)) {
+  Write-Host '3. drawing the room from the video'
+  $server = $null
+  if (-not (Get-NetTCPConnection -LocalPort 11435 -State Listen -ErrorAction SilentlyContinue)) {
+    $env:OLLAMA_MODELS = Join-Path $ai 'ollama'; $env:OLLAMA_HOST = '127.0.0.1:11435'
+    $server = Start-Process ollama -ArgumentList 'serve' -WindowStyle Hidden -PassThru
+    Start-Sleep 8
+  }
+  try {
+    $a = @((Join-Path $PSScriptRoot 'scripts\room_look.py'), $Video, $tour, $measured, $look, '--start', $Start.ToString([Globalization.CultureInfo]::InvariantCulture))
+    if ($Rotate) { $a += @('--rotate', $Rotate) }
+    $ErrorActionPreference = 'Continue'
+    & (Join-Path $ai '.venv\Scripts\python.exe') @a
+    $ErrorActionPreference = 'Stop'
+    if ($LASTEXITCODE -ne 0) { Write-Warning 'The room could not be drawn from the video: a plain hall of its size is used.' }
+  } finally {
+    if ($server) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
+  }
+}
+
+# 4. one file for the app
 $a = @((Join-Path $PSScriptRoot 'scripts\event_file.py'), '--name', $Name, '--out', $event, '--speech', $speech)
-if ($Scan -and -not $NoScan) { $a += @('--scan', $measured, '--tour', (Join-Path $out "$Scan.tour.json")) }
+if ($Scan -and -not $NoScan) { $a += @('--scan', $measured, '--tour', $tour, '--look', $look, '--photos', $photos) }
 & $Python @a
 if ($LASTEXITCODE -ne 0) { throw 'Could not write the event file.' }
 Write-Host ("Ready in {0:n1} min: $event  (in the app: New design > Upload video)" -f $clock.Elapsed.TotalMinutes)
 
 if ($Photo3D -and $made) {
-  Write-Host '4. building the photo-like 3D room (about 15 minutes more; the event file above can be used already)'
+  Write-Host '5. building the photo-like 3D room (about 15 minutes more; the event file above can be used already)'
   $a = @{ Video = $Video; Name = "$Scan-3d"; Start = $Start }
   if ($Rotate) { $a.Rotate = $Rotate }
   if ($Phone) { $a.Phone = $Phone }

@@ -10,7 +10,7 @@ import { THEMES, USUAL, type EventType, type Seating, type StageType, type Theme
 // said starts at the usual choice for that kind of event, taken from the same templates as the ready themes.
 
 const SIDES = ['north', 'east', 'south', 'west', 'north-east', 'north-west', 'south-east', 'south-west'] as const;
-const STAGE_NAMES: Record<StageType, string> = { none: 'No stage', platform: 'Platform with backdrop', mandap: 'Mandap', royal: 'Royal stage', jhoola: 'Flower swing', sweetheart: 'Sweetheart sofa', led: 'LED screen', round: 'Round stage', runway: 'Platform with runway' };
+const STAGE_NAMES: Record<StageType, string> = { none: 'No stage', platform: 'Platform with backdrop', mandap: 'Mandap', royal: 'Royal stage', jhoola: 'Flower swing', cradle: 'Cradle', sweetheart: 'Sweetheart sofa', led: 'LED screen', round: 'Round stage', runway: 'Platform with runway' };
 const SEAT_NAMES: Record<Seating, string> = { rows: 'Chairs in rows', round: 'Round tables', banquet: 'Long dining tables', floor: 'Floor seating', standing: 'Standing tables' };
 const GROUPS = [
   ['traditional', 'Traditional', ['toran', 'rangoli', 'lamps', 'kalash', 'banana', 'urli', 'umbrellas', 'lanterns', 'pandal']],
@@ -21,12 +21,16 @@ const GROUPS = [
   ['catering', 'Food and water', ['counter', 'water']],
 ] as const;
 
-export function Review({ file, onBuild, onCancel }: { file: EventFile; onBuild: (brief: DesignBrief) => void; onCancel: () => void }) {
+export function Review({ file, answered, onBuild, onCancel }: { file: EventFile; answered: Partial<DesignBrief>; onBuild: (brief: DesignBrief) => void; onCancel: () => void }) {
   const hall = useEditor((s) => s.hall);
   const said = file.said;
-  const [draft, setDraft] = useState<Partial<DesignBrief>>(said);
-  const [size, setSize] = useState(file.room ?? (hall as HallSpec | null)?.size ?? { width: 16, length: 24, height: 6 });
-  const [keepHall, setKeepHall] = useState(!file.room && !!hall);
+  const [draft, setDraft] = useState<Partial<DesignBrief>>({ ...said, ...answered });
+  // a size typed in the chat wins over the estimate; the height stays as the video gave it
+  const [size, setSize] = useState(() => {
+    const known = file.room ?? (hall as HallSpec | null)?.size ?? { width: 16, length: 24, height: 6 };
+    return answered.hall ? { width: answered.hall.width, length: answered.hall.length, height: file.room?.height ?? 3 } : known;
+  });
+  const [keepHall, setKeepHall] = useState(!file.room && !answered.hall && !!hall);
   const usual = draft.event ? USUAL[draft.event] : undefined;
   const set = (patch: Partial<DesignBrief>) => setDraft({ ...draft, ...patch });
   const mark = (was: unknown) => was !== undefined && <em className="heard"> heard</em>;
@@ -64,7 +68,7 @@ export function Review({ file, onBuild, onCancel }: { file: EventFile; onBuild: 
           <p className="muted">{file.heard}</p>
         </details>
       ) : (
-        <p className="warn">Nothing was heard or typed. Choose the requirements below.</p>
+        <p className="muted">No spoken directions: these are your answers from the chat.</p>
       )}
 
       {choose('Event', draft.event, Object.keys(USUAL) as EventType[], (v) => v, (event) => set({ event }), said.event, 'Choose…')}
@@ -113,7 +117,9 @@ export function Review({ file, onBuild, onCancel }: { file: EventFile; onBuild: 
           <div className="minis">
             {(['width', 'length', 'height'] as const).map((k) => (
               <label className="mini" key={k}>
-                <span>{k[0].toUpperCase() + k.slice(1)} (m)</span>
+                <span>
+                  {k[0].toUpperCase() + k.slice(1)} (m) · {Math.round(size[k] * 3.281)} ft
+                </span>
                 <input type="number" value={size[k]} onChange={(e) => setSize({ ...size, [k]: Number(e.target.value) })} />
               </label>
             ))}

@@ -100,6 +100,9 @@ const priceList = (p) => {
   });
 };
 
+/** marks an answer that is a file to send rather than data */
+const SEND = Symbol('file');
+
 /**
  * @param db an open database
  * @param signupCode if set, a new company account needs this code
@@ -146,6 +149,9 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
   };
   const summary = (p) => ({ id: p.id, name: p.name, clientName: p.client_name, version: p.version, updatedAt: p.updated_at });
 
+  /** asked from this computer, on a server only it can reach */
+  const atThisComputer = (req) => openLocally && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '');
+
   async function api(req, res, path) {
     const { method } = req;
     const origin = req.headers.origin;
@@ -173,7 +179,7 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
       return {};
     }
 
-    if (path === '/api/me' && method === 'GET') return { user: user ? me(user) : null, signup: allowSignup, codeNeeded: !!signupCode };
+    if (path === '/api/me' && method === 'GET') return { user: user ? me(user) : null, signup: allowSignup, codeNeeded: !!signupCode, uploadNeedsSignIn: !user && !atThisComputer(req) };
 
     if (path === '/api/signup' && method === 'POST') {
       if (!allowSignup) throw new HttpError(403, 'New accounts are closed. Ask for one to be made for you.');
@@ -260,11 +266,10 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
       throw new HttpError(405, 'Not allowed.');
     }
 
-    const upload = /^\/api\/video(?:\/([\w-]+))?$/.exec(path);
+    const upload = /^\/api\/video(?:\/([\w-]+)(\/scan)?)?$/.exec(path);
     if (upload) {
       // processing a video runs programs on this computer: signed-in people only, unless nobody else can reach it
-      const here = openLocally && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '');
-      if (!user && !here) throw new HttpError(401, 'Sign in first.');
+      if (!user && !atThisComputer(req)) throw new HttpError(401, 'Sign in first.');
       if (!video?.available) throw new HttpError(503, 'This server cannot process videos.');
       const owner = user?.orgId ?? 'this-computer';
       const id = upload[1];
@@ -279,9 +284,13 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
         } catch {
           throw new HttpError(400, 'The message could not be read.');
         }
-        const job = await video.add(req, { owner, filename: q.get('filename') ?? '', rotate: q.get('rotate') ?? '', phone: q.get('phone') ?? '', message });
+        const job = await video.add(req, { owner, filename: q.get('filename') ?? '', rotate: q.get('rotate') ?? '', phone: q.get('phone') ?? '', message, silent: q.get('silent') === '1', photo: q.get('photo') === '1' });
         log('video-upload', { ...req.who, job: job.id });
         return job;
+      }
+      if (upload[2]) {
+        if (method !== 'GET') throw new HttpError(405, 'Not allowed.');
+        return { [SEND]: video.scan(id, owner) };
       }
       if (id && method === 'GET') return video.get(id, owner);
       if (id && method === 'DELETE') return video.cancel(id, owner);
@@ -369,6 +378,11 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
       const path = new URL(req.url, 'http://local').pathname;
       if (!path.startsWith('/api/')) return await file(res, path);
       const body = await api(req, res, path);
+      if (body?.[SEND]) {
+        const info = await stat(body[SEND]);
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': info.size, 'Cache-Control': 'no-store' });
+        return void createReadStream(body[SEND]).pipe(res);
+      }
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(body));
     } catch (e) {

@@ -83,7 +83,7 @@ python "$W/scripts/coverage.py" "$model" "$W/coverage.json" | tee -a "$W/pipelin
 
 if [[ "${QUICK:-0}" == 1 ]]; then
   python "$W/scripts/quick_size.py" "$model" "$DATA_OUT/$name.quick.json"
-  python "$W/scripts/camera_tour.py" "$model" "$DATA_OUT/$name.quick.json" "$DATA_OUT/$name.tour.json" 30 ||
+  python "$W/scripts/camera_tour.py" "$model" "$DATA_OUT/$name.quick.json" "$DATA_OUT/$name.tour.json" 30 "$W/images" "$DATA_OUT/$name.photos.json" ||
     echo "Could not work out the filmed path"
   rm -rf "$W/database.db" "$W/clip.mp4"
   echo "Room measured in $((SECONDS / 60)) min $((SECONDS % 60)) s: $name.quick.json"

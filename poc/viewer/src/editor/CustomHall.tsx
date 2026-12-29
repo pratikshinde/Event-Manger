@@ -1,10 +1,11 @@
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useFrame } from '@react-three/fiber';
 import { Grid, Html, Line } from '@react-three/drei';
 import * as THREE from 'three';
 import { useEditor } from '../scene/store';
 import { capital, hallBearing, wallDirection } from '../venue/compass';
-import { WALL_NAMES, WALL_T, onWall, planToWorld, stageRect, wallFrame, wallLength, type HallSpec, type WallName } from '../venue/hall';
-import { checkerTexture, floorTexture, grassTexture, pavingTexture } from './textures';
+import { WALL_NAMES, WALL_T, onWall, planToWorld, stageRect, wallFrame, wallLength, type HallSpec, type WallName, type WallPhoto } from '../venue/hall';
+import { checkerTexture, floorTexture, } from './textures';
 import { Fixtures, OpeningFill } from './Fixtures';
 import { SpaceModel } from './SpaceModel';
 import { useUi } from '../ui';
@@ -33,15 +34,44 @@ function WallBox({ hall, wall, a, b, y0, y1, out = WALL_T / 2, thick = WALL_T, c
   );
 }
 
-function Walls({ hall, ghost, plan }: { hall: HallSpec; ghost: boolean; plan: boolean }) {
+/** A wall with everything on it. Seen from its outer side it is left out, so the camera outside always sees in. */
+function Cutaway({ hall, wall, active, children }: { hall: HallSpec; wall: WallName; active: boolean; children: ReactNode }) {
+  const ref = useRef<THREE.Group>(null);
+  const { width: w, length: l } = hall.size;
+  useFrame(({ camera }) => {
+    if (!ref.current) return;
+    const { x, z } = camera.position;
+    const beyond = { stage: z < -l / 2, entrance: z > l / 2, left: x < -w / 2, right: x > w / 2 }[wall];
+    ref.current.visible = !(active && beyond);
+  });
+  return <group ref={ref}>{children}</group>;
+}
+
+/** A picture cut from the video, on the inner face of its wall. */
+function Photo({ hall, photo }: { hall: HallSpec; photo: WallPhoto }) {
+  const map = useTex(() => {
+    const t = new THREE.TextureLoader().load(photo.tex);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
+    return t;
+  }, photo.tex);
+  const [x, z] = onWall(hall, photo.wall, photo.fromLeft + photo.width / 2, -0.02);
+  const turn = { stage: 0, entrance: Math.PI, left: Math.PI / 2, right: -Math.PI / 2 }[photo.wall];
+  return (
+    <mesh position={[x, photo.sill + photo.height / 2, z]} rotation={[0, turn, 0]} raycast={noRaycast}>
+      <planeGeometry args={[photo.width, photo.height]} />
+      <meshBasicMaterial map={map} color="#e8e8e8" />
+    </mesh>
+  );
+}
+
+function Walls({ hall, inside, plan }: { hall: HallSpec; inside: boolean; plan: boolean }) {
   const H = hall.size.height;
   const solid = () =>
     plan ? (
       <meshBasicMaterial key="plan" color="#2b3445" />
-    ) : ghost ? (
-      <meshStandardMaterial key="ghost" color="#d7dbe2" transparent opacity={0.14} depthWrite={false} />
     ) : (
-      <meshStandardMaterial key="solid" color="#ece5d8" roughness={0.92} />
+      <meshStandardMaterial key="solid" color={hall.wallColor ?? '#ece5d8'} roughness={0.92} />
     );
   return (
     <group>
@@ -51,12 +81,18 @@ function Walls({ hall, ghost, plan }: { hall: HallSpec; ghost: boolean; plan: bo
         let at = -WALL_T; // run past the ends so the corners close
         hall.walls[w].forEach((o, i) => {
           const end = o.fromLeft + o.width;
+          // where the video gave a picture of it, the picture is shown rather than a drawing
+          const pictured = !plan && hall.photos?.some((p) => p.wall === w && Math.abs(p.fromLeft - o.fromLeft) < 0.02 && Math.abs(p.sill - o.sill) < 0.02);
           const top = o.sill + o.height;
           parts.push(
             <WallBox key={`s${i}`} hall={hall} wall={w} a={at} b={o.fromLeft} y0={0} y1={H}>{solid()}</WallBox>,
             <WallBox key={`u${i}`} hall={hall} wall={w} a={o.fromLeft} b={end} y0={0} y1={o.sill}>{solid()}</WallBox>,
             <WallBox key={`o${i}`} hall={hall} wall={w} a={o.fromLeft} b={end} y0={top} y1={H}>{solid()}</WallBox>,
           );
+          if (pictured) {
+            at = end;
+            return;
+          }
           if (o.style && !plan) parts.push(<OpeningFill key={`f${i}`} hall={hall} wall={w} opening={o} />);
           if (o.style === 'grille' || o.style === 'gate') {
             // bars and gate leaves are the whole of it: no glass and no timber frame
@@ -77,7 +113,12 @@ function Walls({ hall, ghost, plan }: { hall: HallSpec; ghost: boolean; plan: bo
           at = end;
         });
         parts.push(<WallBox key="end" hall={hall} wall={w} a={at} b={len + WALL_T} y0={0} y1={H}>{solid()}</WallBox>);
-        return <group key={w}>{parts}</group>;
+        if (!plan) hall.photos?.filter((p) => p.wall === w).forEach((p, i) => parts.push(<Photo key={`ph${i}`} hall={hall} photo={p} />));
+        return (
+          <Cutaway key={w} hall={hall} wall={w} active={!inside && !plan}>
+            {parts}
+          </Cutaway>
+        );
       })}
       {hall.services.map((s, i) => (
         <WallBox key={`p${i}`} hall={hall} wall={s.wall} a={s.fromLeft - 0.2} b={s.fromLeft + 0.2} y0={1.1} y1={1.5} out={-0.03} thick={0.08}>
@@ -97,7 +138,8 @@ function Interior({ hall, inside }: { hall: HallSpec; inside: boolean }) {
     <group>
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow raycast={noRaycast}>
         <planeGeometry args={[w, l]} />
-        <meshStandardMaterial map={floor} roughness={0.35} metalness={0.05} />
+        {/* a floor colour seen in the video replaces the usual boards */}
+        <meshStandardMaterial key={hall.floor ?? hall.floorColor ?? 'boards'} map={hall.floorColor && !hall.floor ? null : floor} color={hall.floorColor && !hall.floor ? hall.floorColor : '#ffffff'} roughness={0.35} metalness={0.05} />
       </mesh>
       {hall.pillars.map((p, i) => {
         const [x, z] = planToWorld(hall, p.x, p.y);
@@ -136,22 +178,13 @@ function Interior({ hall, inside }: { hall: HallSpec; inside: boolean }) {
   );
 }
 
-function Outside({ hall }: { hall: HallSpec }) {
-  const { width: w, length: l } = hall.size;
-  const grass = useTex(grassTexture, 'grass');
-  const depth = 20;
-  const court = useTex(() => pavingTexture([(w + 8) / 2, depth / 2]), `court${w}`);
+/** Functions are held indoors: around the hall is a plain floor, not a garden. */
+function Surround() {
   return (
-    <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.05, 0]} receiveShadow raycast={noRaycast}>
-        <planeGeometry args={[400, 400]} />
-        <meshStandardMaterial map={grass} roughness={1} />
-      </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, l / 2 + depth / 2]} receiveShadow raycast={noRaycast}>
-        <planeGeometry args={[w + 8, depth]} />
-        <meshStandardMaterial map={court} roughness={0.85} />
-      </mesh>
-    </group>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.05, 0]} receiveShadow raycast={noRaycast}>
+      <planeGeometry args={[400, 400]} />
+      <meshStandardMaterial color="#b9b4ac" roughness={1} />
+    </mesh>
   );
 }
 
@@ -252,9 +285,9 @@ export function CustomHall({ hall, ghost, inside, plan, showPerson }: { hall: Ha
         <SpaceModel model={hall.model} inside={inside} ghost={ghost} plan={plan} />
       ) : (
         <>
-          <Outside hall={hall} />
+          <Surround />
           <Interior hall={hall} inside={inside} />
-          <Walls hall={hall} ghost={ghost} plan={plan} />
+          <Walls hall={hall} inside={inside} plan={plan} />
         </>
       )}
       {!hall.model && !inside && !evening && <Grid position={[0, 0.006, 0]} args={[w, l]} cellSize={1} cellThickness={0.6} cellColor="#8b8f99" sectionSize={5} sectionThickness={1.1} sectionColor="#d7dbe2" fadeDistance={220} raycast={noRaycast} />}

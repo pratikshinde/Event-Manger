@@ -11,6 +11,11 @@ import { planFromBrief, planFromVideo, type DesignBrief } from './brief';
 import type { EventFile } from './eventFile';
 import { cancelVideo, uploadVideo, useResult, useVideoJob } from './videoJob';
 import { Review } from './Review';
+import { photoScanBuilt } from './photoScan';
+import { keepPhotos, photosInHall } from './photos';
+import { Chat, briefOf, startChat, useChat } from './Chat';
+import { nextQuestion } from './questions';
+import { showProjects, useAccount } from '../account/store';
 
 // The video says what is wanted: it is uploaded, processed, and shown for review before anything is built. Or a ready
 // theme dresses the hall in one click. Everything placed is an ordinary item, adjusted with the normal editor.
@@ -25,17 +30,27 @@ if (import.meta.env.DEV) Object.assign(window, { __plan: generatePlan, __brief: 
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
-/** choose a video (or a result file made by the script), then watch it being processed */
+/** choose a video (or a result file made by the script) and say how the directions will be given */
 function VideoUpload() {
-  const { stage, percent, step, seconds, error } = useVideoJob();
+  const { error } = useVideoJob();
   const [rotate, setRotate] = useState('');
-  const [message, setMessage] = useState('');
+  const [photo, setPhoto] = useState(false);
   const [phone, setPhone] = useState(() => localStorage.getItem('venue3d.phone') ?? '');
+  // said before a video is picked: the server would refuse it only after the choosing
+  const user = useAccount((s) => s.user);
+  const [signInFirst, setSignInFirst] = useState(false);
+  useEffect(() => {
+    fetch('/api/me')
+      .then((r) => r.json())
+      .then((d) => setSignInFirst(!!d.uploadNeedsSignIn))
+      .catch(() => {});
+  }, [user]);
 
-  const pick = async (file: File) => {
+  const pick = async (file: File, silent: boolean) => {
+    startChat(silent ? 'silent' : 'spoken');
     if (!/\.json$/i.test(file.name)) {
       localStorage.setItem('venue3d.phone', phone.trim());
-      return uploadVideo(file, { rotate, phone: phone.trim(), message: message.trim() });
+      return uploadVideo(file, { rotate, phone: phone.trim(), silent, photo });
     }
     let data: unknown = null;
     try {
@@ -46,41 +61,39 @@ function VideoUpload() {
     useResult(data);
   };
 
-  if (stage === 'uploading' || stage === 'working')
-    return (
-      <div className="turn" aria-live="polite">
-        <p className="ask">{stage === 'uploading' ? `Uploading the video… ${percent}%` : `${step || 'Processing the video'}… ${clock(seconds)}`}</p>
-        <progress {...(stage === 'uploading' && { value: percent, max: 100 })} />
-        <p className="muted">This takes a few minutes. You can close this window and carry on; the result waits here.</p>
-        <button onClick={cancelVideo}>Cancel</button>
-      </div>
-    );
+  const chooser = (label: string, silent: boolean) => (
+    <label className="from-video" hidden={signInFirst}>
+      {label}
+      <input
+        type="file"
+        accept="video/*,.mkv,.json,application/json"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void pick(f, silent);
+          e.target.value = '';
+        }}
+      />
+    </label>
+  );
 
   return (
     <div className="turn">
       <h3>From a video</h3>
-      <p className="ask">Say what you want while filming. For a video without voice, describe it below.</p>
-      <textarea
-        rows={3}
-        maxLength={2000}
-        aria-label="What you want, if the video has no voice"
-        placeholder="Example: Birthday for 40 guests, stage on the north side, balloon arch at the door"
-        value={message}
-        onChange={(e) => setMessage(e.target.value)}
-      />
-      <p className="muted">North is the way the camera faces when you start recording: east is to its right, west to its left, south behind.</p>
-      <label className="from-video">
-        Upload video
-        <input
-          type="file"
-          accept="video/*,.mkv,.json,application/json"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) void pick(f);
-            e.target.value = '';
-          }}
-        />
+      <p className="ask">Film your hall, then choose how to tell me what you want.</p>
+      {signInFirst && (
+        <>
+          <p className="warn">Sign in first: this server takes videos only from signed-in people.</p>
+          <button className="next" onClick={() => (usePlanner.getState().set({ open: false }), showProjects())}>
+            Sign in or create an account
+          </button>
+        </>
+      )}
+      <label className="check">
+        <input type="checkbox" checked={photo} onChange={(e) => setPhoto(e.target.checked)} /> Also make a photo scan (about 15 minutes more; it looks blurry)
       </label>
+      {chooser('Upload video and chat with me', true)}
+      {chooser('Upload video with my spoken directions', false)}
+      <p className="muted">North is the way the camera faces when you start recording: east is to its right, west to its left, south behind.</p>
       {error && <p className="error">{error}</p>}
       <details>
         <summary>Options</summary>
@@ -103,6 +116,30 @@ function VideoUpload() {
   );
 }
 
+/** The video on its way, the chat beside it, and once both are done a last check before building. */
+function FromVideo({ onBuild }: { onBuild: (file: EventFile, brief: DesignBrief, venue?: string) => void }) {
+  const { stage, percent, step, seconds, result } = useVideoJob();
+  const { mode, answers } = useChat();
+  // what was heard is only known when the video is done; a silent video says nothing, so its questions start at once
+  const said = result?.said ?? {};
+  const chatting = mode === 'silent' || !!result;
+  const complete = chatting && !nextQuestion(answers, said);
+  return (
+    <>
+      {!result && (
+        <div className="turn" aria-live="polite">
+          <p className="ask">{stage === 'uploading' ? `Uploading the video… ${percent}%` : `${step || 'Processing the video'}… ${clock(seconds)}`}</p>
+          <progress {...(stage === 'uploading' && { value: percent, max: 100 })} />
+          {mode !== 'silent' && <p className="muted">When I have heard your directions, I will ask about anything you did not say.</p>}
+          <button onClick={cancelVideo}>Cancel</button>
+        </div>
+      )}
+      {chatting && <Chat said={said} />}
+      {result && complete && <Review key={JSON.stringify(answers)} file={result} answered={briefOf(answers)} onBuild={(brief) => onBuild(result, brief, answers.venue)} onCancel={cancelVideo} />}
+    </>
+  );
+}
+
 const estimate = (plan: Plan) => totalOf(plan.items, currentPrices().rates);
 
 export function Planner() {
@@ -110,7 +147,7 @@ export function Planner() {
   const hall = useEditor((s) => s.hall);
   const itemCount = useEditor((s) => s.items.length);
   const scanOn = useScan((s) => s.file !== null);
-  const video = useVideoJob((s) => s.result);
+  const stage = useVideoJob((s) => s.stage);
   const [error, setError] = useState('');
   const [ready, setReady] = useState<{ name: string; plan: Plan } | null>(null);
   useEffect(() => {
@@ -144,15 +181,18 @@ export function Planner() {
   };
 
   /** the reviewed requirements become a design, from the same templates as everything else */
-  const buildFromVideo = (file: EventFile, brief: DesignBrief) => {
-    const made = planFromVideo(brief, file.filmed, hall);
+  const buildFromVideo = (file: EventFile, brief: DesignBrief, venue?: string) => {
+    const made = planFromVideo(brief, file.filmed, hall, file.look);
     if ('error' in made) return setError(made.error);
-    const { plan, filmed } = made;
+    const { plan, filmed, turn } = made;
     if (itemCount && !confirm(`Build this design? It replaces the ${itemCount} items now in the design.`)) return;
     if (scanOn) useScan.getState().remove();
-    useEditor.getState().setHall({ ...plan.hall, ...(filmed.length > 1 && { filmed }) });
+    useEditor.getState().setHall({ ...plan.hall, ...(venue && { name: venue }), ...(filmed.length > 1 && { filmed }) });
     useEditor.getState().applyDesign(plan.items);
     setError('');
+    photoScanBuilt(turn);
+    // the real pictures line up only with the room that was filmed, not with another hall that was open
+    keepPhotos(brief.hall && file.photos ? photosInHall(file.photos, file.filmed, turn, file.middle, file.room ? Math.sqrt((brief.hall.width * brief.hall.length) / (file.room.width * file.room.length)) : 1) : [], plan.hall);
     cancelVideo(); // the video has become a design
     setReady({ name: file.name, plan });
   };
@@ -177,9 +217,9 @@ export function Planner() {
             <button className="next" onClick={() => set({ open: false })}>Edit the design</button>{' '}
             <button onClick={() => setReady(null)}>Make another</button>
           </div>
-        ) : video ? (
+        ) : stage !== 'idle' ? (
           <>
-            <Review file={video} onBuild={(brief) => buildFromVideo(video, brief)} onCancel={cancelVideo} />
+            <FromVideo onBuild={buildFromVideo} />
             {error && <p className="error">{error}</p>}
           </>
         ) : (

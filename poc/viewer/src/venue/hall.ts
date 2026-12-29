@@ -23,6 +23,20 @@ export interface Opening {
   color?: string;
 }
 
+/** A flat picture on a wall: a door, a sign or a hanging as the video saw it. */
+export interface WallPhoto {
+  wall: WallName;
+  fromLeft: number;
+  width: number;
+  /** its lower edge above the floor */
+  sill: number;
+  height: number;
+  /** a data: URL only, so that a venue file never makes the viewer call out */
+  tex: string;
+}
+export const PHOTO = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;
+export const PHOTO_MAX = 200_000;
+
 /** What a loose piece of furniture or a feature of the room is, so that it can be drawn as that thing. */
 export const ITEM_KINDS = ['table', 'chair', 'sofa', 'armchair', 'bed', 'fireplace', 'bookcase', 'piano', 'clock', 'painting', 'mirror',
   'chandelier', 'lamp', 'rug', 'curtain', 'plant', 'tv', 'desk', 'bench', 'stage', 'mandap', 'arch', 'box'] as const;
@@ -65,6 +79,8 @@ export interface HallSpec {
   /** plain floor colour (used with a photo detail layer) */
   floorColor?: string;
   pillarColor?: string;
+  wallColor?: string;
+  photos?: WallPhoto[];
   /** the real place built from shapes: drawn instead of the four plain walls */
   model?: SpaceModel;
   /** [camera, looks at] points along the walk in the video the design was made from; the preview repeats it */
@@ -223,6 +239,13 @@ export function parseHall(input: unknown): Result {
   if (d.floor === 'checker') hall.floor = 'checker';
   if (isColour(d.floorColor)) hall.floorColor = d.floorColor;
   if (isColour(d.pillarColor)) hall.pillarColor = d.pillarColor;
+  if (isColour(d.wallColor)) hall.wallColor = d.wallColor;
+  for (const p of (Array.isArray(d.photos) ? (d.photos as any[]) : []).slice(0, 24)) {
+    const wall = WALL_NAMES.find((n) => n === p?.wall);
+    if (!wall || typeof p.tex !== 'string' || p.tex.length > PHOTO_MAX || !PHOTO.test(p.tex)) continue;
+    const [fromLeft, width, sill, height] = [p.fromLeft, p.width, p.sill, p.height].map(Number);
+    if (fromLeft >= 0 && width > 0 && sill >= 0 && height > 0 && fromLeft + width <= wallLength(hall, wall) + 1e-6 && sill + height <= size.height + 1e-6) (hall.photos ??= []).push({ wall, fromLeft, width, sill, height, tex: p.tex });
+  }
   if (d.model) hall.model = parseModel(d.model);
   const point = (p: unknown) => Array.isArray(p) && p.length === 3 && p.every((v) => Number.isFinite(v));
   if (Array.isArray(d.filmed)) {

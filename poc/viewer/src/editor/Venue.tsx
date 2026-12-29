@@ -223,7 +223,8 @@ export function Venue() {
 
   return (
     <group>
-      {!evening && <Sky sunPosition={[40, 80, 33]} turbidity={5} rayleigh={1.1} mieCoefficient={0.004} />}
+      {/* a hall of our own is indoors: no sky behind it */}
+      {!evening && (hall && !hall.model && !scanOn ? <color attach="background" args={['#d9dce1']} /> : <Sky sunPosition={[40, 80, 33]} turbidity={5} rayleigh={1.1} mieCoefficient={0.004} />)}
       {scanOn && detail && hall && <DetailHall hall={hall} />}
       {around && hall?.model && <SpaceModel model={hall.model} inside={inside} ghost={ghost} plan={mode === 'plan'} />}
       {scanOn ? (

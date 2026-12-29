@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { parseEventFile, type EventFile } from './eventFile';
+import { dropPhotoScan, trackPhotoScan } from './photoScan';
 
 // A video chosen in the app: sent to the server, processed there, and handed back as the requirements to review.
 // Kept outside the planner window, so closing it does not lose the work.
@@ -51,7 +52,9 @@ async function watch(id: string) {
       if (++missed > 15) return fail('The server stopped answering. Check that it is running, then upload again.');
     } else {
       missed = 0;
-      if (body.state === 'done') return useResult(body.result, job.name);
+      // with a photo scan the design is ready long before the scan, which is followed on its own
+      if (body.scan && body.result) trackPhotoScan(id);
+      if (body.state === 'done' || (body.state === 'working' && body.result)) return useResult(body.result, job.name);
       if (body.state !== 'working') return fail(body.error ?? 'The video was not processed.');
       useVideoJob.setState({ stage: 'working', step: body.step, seconds: body.seconds });
     }
@@ -59,14 +62,14 @@ async function watch(id: string) {
   }
 }
 
-export function uploadVideo(file: File, { rotate, phone, message }: { rotate: string; phone: string; message: string }) {
+export function uploadVideo(file: File, { rotate, phone, silent, photo }: { rotate: string; phone: string; silent: boolean; photo: boolean }) {
   const name = file.name.replace(/\.[^.]+$/, '').slice(0, 60);
+  dropPhotoScan();
   useVideoJob.setState({ ...IDLE, stage: 'uploading' });
   const xhr = new XMLHttpRequest();
   sending = xhr;
-  xhr.open('POST', `/api/video?${new URLSearchParams({ filename: file.name, rotate, phone })}`);
+  xhr.open('POST', `/api/video?${new URLSearchParams({ filename: file.name, rotate, phone, silent: silent ? '1' : '', photo: photo ? '1' : '' })}`);
   xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-  if (message) xhr.setRequestHeader('X-Message', encodeURIComponent(message));
   xhr.upload.onprogress = (e) => e.lengthComputable && useVideoJob.setState({ percent: Math.round((e.loaded / e.total) * 100) });
   xhr.onerror = () => fail('The video could not be sent. Check that the server is running.');
   xhr.onload = () => {
