@@ -121,3 +121,20 @@ test('what is refused', async () => {
   assert.equal(existsSync(uploadDir) ? readdirSync(uploadDir).filter((f) => f.endsWith('.mp4')).length : 0, 0);
   assert.equal((await fetch(`${local}/api/video/nothing`)).status, 404);
 });
+
+test('a video sent in pieces is put together, and a piece may be sent again', async () => {
+  const id = '0123456789abcdef';
+  const piece = (offset, body, total = 11) =>
+    fetch(`${local}/api/video?filename=big.mp4&upload=${id}&offset=${offset}&total=${total}`, { method: 'POST', body, headers: { 'Content-Type': 'application/octet-stream' } });
+  assert.deepEqual(await (await piece(0, 'hello ')).json(), { received: 6 });
+  assert.equal((await piece(8, 'xx')).status, 409); // a gap
+  assert.deepEqual(await (await piece(0, 'hello ')).json(), { received: 6 });
+  const job = await (await piece(6, 'world')).json();
+  assert.equal(job.state, 'working');
+  const saved = readdirSync(uploadDir).find((f) => f === `web-${job.id}.mp4`);
+  assert.equal(readFileSync(join(uploadDir, saved), 'utf8'), 'hello world');
+  assert.ok(!readdirSync(uploadDir).some((f) => f.startsWith('part-')));
+  finish(0);
+  await settle();
+  assert.equal((await piece(0, 'x', 5000)).status, 413);
+});

@@ -115,15 +115,14 @@ export function hallEntrance(h: HallSpec): Entrance {
   return x === null ? { pos: [0, h.size.length / 2 - 1], yaw: 0 } : { pos: [x, h.size.length / 2 + 3], yaw: 0 };
 }
 
-/** True when you could walk in a straight line from one floor point to another without crossing a wall. */
-export function pathClear(from: [number, number], to: [number, number]): boolean {
-  const len = Math.hypot(to[0] - from[0], to[1] - from[1]);
-  const steps = Math.max(1, Math.ceil(len / 0.2));
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    if (!canWalk(from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t)) return false;
-  }
-  return true;
+/** Where Walk in puts you. Behind a narrow gate (a house's own, filmed half open) it is hard to steer through from
+ *  outside, so there you start just inside it. */
+export function walkStart(e: Entrance): [number, number] {
+  const h = venue.hall;
+  if (!h?.model || venue.scanBounds || e.pos[1] <= h.size.length / 2) return e.pos;
+  const doors = h.walls.entrance.filter((o) => o.type === 'door');
+  const inside: [number, number] = [e.pos[0], h.size.length / 2 - 0.9];
+  return doors.length && doors.every((o) => o.width < 1.5) && canWalk(...inside) ? inside : e.pos;
 }
 
 /** A chair the user clicked: where it is on the floor and which way it faces (same yaw convention as the camera). */

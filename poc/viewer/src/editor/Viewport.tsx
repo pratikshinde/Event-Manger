@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { isPreview, homePose, useEditor } from '../scene/store';
 import { defaultParams, getDecor } from '../decor/registry';
 import type { SceneItem } from '../scene/schema';
-import { canWalk, clampToWorld, floorY, fpLive, gizmoState, objs, pathClear, probe, seatFromEvent, snapTo, venue, venueFrame } from './shared';
+import { canWalk, clampToWorld, floorY, gizmoState, objs, probe, seatFromEvent, snapTo, venue, venueFrame } from './shared';
 import { CameraRig, FirstPerson, LiveCamera, TourRunner } from './CameraRigs';
 import { Venue } from './Venue';
 import { ViewBar } from './ViewBar';
@@ -295,7 +295,7 @@ function Scene() {
       e.stopPropagation(); // the nearest surface wins: the stage top, not the ground under it
       if (spot) {
         const { x, z } = e.point;
-        const ok = canWalk(x, z) && (!preview || pathClear([fpLive.x, fpLive.z], [x, z]));
+        const ok = canWalk(x, z);
         useEditor.getState().setHoverSeat(ok ? [x, z] : null);
         return;
       }
@@ -477,7 +477,11 @@ export function Viewport() {
   return (
     <div className={recording ? 'viewport recording' : 'viewport'} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       {/* while recording the picture is 1280 x 720 at 1.5 x, whatever the window size: a 1920 x 1080 video */}
-      <Canvas className="stage3d" frameloop={recording ? 'never' : 'always'} shadows="percentage" dpr={recording ? 1.5 : view !== 'present' ? [1, 2] : scanned ? 1 : [1.75, 2]} gl={{ antialias: true, powerPreference: 'high-performance' }} onCreated={({ gl }) => Object.assign(gl, { toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 0.88 })}>
+      <Canvas className="stage3d" frameloop={recording ? 'never' : 'always'} shadows="percentage" dpr={recording ? 1.5 : view !== 'present' ? [1, 2] : scanned ? 1 : [1.75, 2]} gl={{ antialias: true, powerPreference: 'high-performance' }} onCreated={({ gl, raycaster }) => {
+        Object.assign(gl, { toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 0.88 });
+        // light strings and flower threads are lines: by default a click within 1 m of one hits it, not the chair
+        if (raycaster.params.Line) raycaster.params.Line.threshold = 0.02;
+      }}>
         <Scene />
         <CompassDriver />
         {recording && <RecordFrames />}

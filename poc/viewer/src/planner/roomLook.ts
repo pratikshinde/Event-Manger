@@ -24,6 +24,8 @@ export interface RoomLook {
   floor?: 'checker' | 'plain';
   walls: Partial<Record<Direction, Seen[]>>;
   imagined: Direction[];
+  /** each filmed wall as one flat picture cut from the video (pipeline/scripts/wall_pictures.py) */
+  surfaces?: Partial<Record<Direction, string>>;
 }
 
 const SIDES = ['north', 'east', 'south', 'west'] as const;
@@ -44,7 +46,13 @@ export function readLook(input: unknown): RoomLook | undefined {
       .map((o: Seen) => ({ kind: o.kind, at: o.at, width: o.width, color: colour(o.color), bottom: metres(o.bottom), top: metres(o.top), photo: picture(o.photo) }));
   }
   if (!Object.keys(walls).length) return undefined;
+  const surfaces: RoomLook['walls'] | Record<string, string> = {};
+  for (const side of SIDES) {
+    const tex = picture(d.surfaces?.[side]);
+    if (tex) (surfaces as Record<string, string>)[side] = tex;
+  }
   return {
+    ...(Object.keys(surfaces).length && { surfaces: surfaces as Record<string, string> }),
     wallColor: colour(d.wallColor),
     pillarColor: colour(d.pillarColor),
     floorColor: colour(d.floorColor),
@@ -157,6 +165,15 @@ export function hallFromLook(size: HallSpec['size'], bearing: number, look: Room
     // the way in: kept from the video's other doors if the entrance side had none
     openings.entrance = openings.entrance.filter((o) => o.fromLeft + o.width < size.width / 2 - 0.8 || o.fromLeft > size.width / 2 + 0.8);
     open('entrance', 'door', 0, 1.6);
+  }
+  // a picture of the whole wall replaces the drawn doors, windows and cut-outs on it
+  for (const side of SIDES) {
+    const tex = look.surfaces?.[side];
+    if (!tex) continue;
+    const wall = wallTowards(bearing, side);
+    for (let i = photos.length - 1; i >= 0; i--) if (photos[i].wall === wall) photos.splice(i, 1);
+    photos.push({ wall, fromLeft: 0, width: wallLength(hall, wall), sill: 0, height: size.height, tex });
+    hall.fixtures = hall.fixtures!.filter((f) => f.wall !== wall || f.type !== 'stairs'); // the picture shows them
   }
   if (photos.length) hall.photos = photos;
   for (const w of WALL_NAMES) openings[w].sort((a, b) => a.fromLeft - b.fromLeft);

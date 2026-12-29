@@ -9,6 +9,9 @@ const ease = (t: number) => t * t * (3 - 2 * t);
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const DEFAULT_FOV = 50;
 
+/** A tall narrow screen (a phone held upright, a side panel) would show only a slice of the stage, so look wider there. */
+const standingFov = (aspect: number) => (aspect < 1 ? Math.min(85, (Math.atan(Math.tan(Math.PI / 6) / aspect) * 360) / Math.PI) : DEFAULT_FOV);
+
 type OrbitLike = { target: THREE.Vector3; update: () => void } | null;
 
 /** Smoothly flies the design camera to a requested pose (side views, entrance, saved views). */
@@ -84,7 +87,7 @@ export function FirstPerson() {
     camera.position.set(fp.pos[0], fp.pos[1], fp.pos[2]);
     look.current.yaw = fp.yaw;
     look.current.pitch = 0;
-    camera.fov = DEFAULT_FOV;
+    camera.fov = standingFov(gl.domElement.clientWidth / gl.domElement.clientHeight);
     camera.updateProjectionMatrix();
     // `camera` matters: coming from the Plan view, the perspective camera only replaces the flat one a moment later.
   }, [fp.n, camera]); // eslint-disable-line react-hooks/exhaustive-deps

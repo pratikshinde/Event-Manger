@@ -109,4 +109,4 @@ def photos(frames, out, count=12):
 
 
 if len(sys.argv) > 6:
-    photos(Path(sys.argv[5]), Path(sys.argv[6]))
+    photos(Path(sys.argv[5]), Path(sys.argv[6]), int(sys.argv[7]) if len(sys.argv) > 7 else 12)

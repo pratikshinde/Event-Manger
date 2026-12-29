@@ -131,6 +131,20 @@ if ($Scan -and -not $NoScan -and (Test-Path $tour)) {
   }
 }
 
+# the walls as they really look, cut from many views of the video and put on the drawn room
+$views = Join-Path $out "$Scan.frames.json"
+if ($Scan -and -not $NoScan -and (Test-Path $views)) {
+  if (Test-Path $look) {
+    Write-Host '   copying your walls onto the room'
+    $ErrorActionPreference = 'Continue'
+    & (Join-Path $ai '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'scripts\photo_depth.py') $views
+    if ($LASTEXITCODE -eq 0) { & (Join-Path $ai '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'scripts\wall_pictures.py') $views $measured $look }
+    $ErrorActionPreference = 'Stop'
+    if ($LASTEXITCODE -ne 0) { Write-Warning 'The walls could not be copied: they are drawn instead.' }
+  }
+  Remove-Item -LiteralPath $views
+}
+
 # 4. one file for the app
 $a = @((Join-Path $PSScriptRoot 'scripts\event_file.py'), '--name', $Name, '--out', $event, '--speech', $speech)
 if ($Scan -and -not $NoScan) { $a += @('--scan', $measured, '--tour', $tour, '--look', $look, '--photos', $photos) }

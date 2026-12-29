@@ -3,12 +3,15 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { closeSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
+import { closeSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, statfsSync, truncateSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 export const MAX_VIDEO = 2 * 1024 ** 3;
 const MIN_FREE = 3 * 1024 ** 3;
+// one piece of a video sent in pieces: hosts in front of the server limit the size of a request (Cloudflare: 100 MB)
+const MAX_PIECE = 50 * 1024 ** 2;
+const STALE_PART = 24 * 3600_000;
 const KINDS = ['.mp4', '.mov', '.mkv', '.webm', '.avi', '.3gp'];
 
 export class VideoError extends Error {
@@ -95,14 +98,68 @@ export function createVideoJobs({ script, uploadDir, outDir, run, minFree = MIN_
     return job;
   };
 
+  /** throws unless a video of this kind and size can be taken now */
+  const accept = (filename, size) => {
+    if (!available) throw new VideoError(503, 'This server cannot process videos.');
+    if (busy) throw new VideoError(409, 'Another video is being processed. Try again in a few minutes.');
+    if (!KINDS.includes(extname(String(filename)).toLowerCase())) throw new VideoError(400, `Choose a video file (${KINDS.join(', ')}).`);
+    if (size > maxBytes) throw new VideoError(413, 'That video is too large (2 GB at most).');
+    mkdirSync(uploadDir, { recursive: true });
+    const disk = statfsSync(uploadDir);
+    if (disk.bavail * disk.bsize < minFree) throw new VideoError(507, 'The disk is nearly full. Free some space first.');
+  };
+
   return {
     available,
+
+    /**
+     * One piece of a video too large to send in one request. Pieces come in order; one may be sent again.
+     * Returns { received } until the last piece, then { file } with the whole video, to be handed to add().
+     */
+    async addPart(req, { owner, filename, upload, offset, total }) {
+      if (!/^[a-f0-9]{16}$/.test(upload) || !Number.isSafeInteger(offset) || !Number.isSafeInteger(total) || offset < 0 || total <= offset)
+        throw new VideoError(400, 'The upload was not understood.');
+      accept(filename, total);
+      const mine = `part-${String(owner).replace(/[^A-Za-z0-9-]/g, '')}-`;
+      const file = join(uploadDir, mine + upload);
+      if (offset === 0) {
+        // one unfinished upload per company, and none left lying for more than a day
+        for (const other of readdirSync(uploadDir)) {
+          if (!other.startsWith('part-')) continue;
+          const path = join(uploadDir, other);
+          if (other.startsWith(mine) || Date.now() - statSync(path).mtimeMs > STALE_PART) rmSync(path, { force: true });
+        }
+        writeFileSync(file, '');
+      }
+      const have = existsSync(file) ? statSync(file).size : -1;
+      if (have < offset) throw new VideoError(409, 'Part of the video was lost. Upload it again.');
+      if (have > offset) truncateSync(file, offset);
+      let size = 0;
+      try {
+        await pipeline(
+          req,
+          async function* (source) {
+            for await (const part of source) {
+              size += part.length;
+              if (size > MAX_PIECE || offset + size > total) throw new VideoError(413, 'That piece of the video is too large.');
+              yield part;
+            }
+          },
+          createWriteStream(file, { flags: 'a' }),
+        );
+      } catch (e) {
+        if (e instanceof VideoError) throw e;
+        throw new VideoError(400, 'The upload was interrupted.');
+      }
+      return offset + size < total ? { received: offset + size } : { file };
+    },
+
     get busy() {
       return busy;
     },
 
     /** saves the request body as a video and starts on it */
-    async add(req, { owner, filename, rotate = '', phone = '', message = '', silent = false, photo = false }) {
+    async add(req, { owner, filename, rotate = '', phone = '', message = '', silent = false, photo = false, saved = '' }) {
       if (!available) throw new VideoError(503, 'This server cannot process videos.');
       if (busy) throw new VideoError(409, 'Another video is being processed. Try again in a few minutes.');
       const kind = extname(String(filename)).toLowerCase();
@@ -110,7 +167,7 @@ export function createVideoJobs({ script, uploadDir, outDir, run, minFree = MIN_
       if (rotate && !['left', 'right', 'half'].includes(rotate)) throw new VideoError(400, 'Turn must be left, right or half.');
       if (phone && !/^[A-Za-z0-9_-]{1,30}$/.test(phone)) throw new VideoError(400, 'For the phone name use letters, digits, - and _ only.');
       if (message.length > 2000) throw new VideoError(400, 'The message is too long (2000 letters at most).');
-      if (Number(req.headers['content-length']) > maxBytes) throw new VideoError(413, 'That video is too large (2 GB at most).');
+      if (!saved && Number(req.headers['content-length']) > maxBytes) throw new VideoError(413, 'That video is too large (2 GB at most).');
       mkdirSync(uploadDir, { recursive: true });
       const disk = statfsSync(uploadDir);
       if (disk.bavail * disk.bsize < minFree) throw new VideoError(507, 'The disk is nearly full. Free some space first.');
@@ -121,8 +178,9 @@ export function createVideoJobs({ script, uploadDir, outDir, run, minFree = MIN_
       const video = join(uploadDir, name + kind);
       const logFile = join(uploadDir, `${name}.log`);
       try {
-        let size = 0;
-        await pipeline(
+        let size = saved ? statSync(saved).size : 0;
+        if (saved) renameSync(saved, video);
+        else await pipeline(
           req,
           async function* (source) {
             for await (const part of source) {

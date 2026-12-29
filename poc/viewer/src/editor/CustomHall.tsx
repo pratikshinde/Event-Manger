@@ -79,10 +79,12 @@ function Walls({ hall, inside, plan }: { hall: HallSpec; inside: boolean; plan: 
         const len = wallLength(hall, w);
         const parts: ReactNode[] = [];
         let at = -WALL_T; // run past the ends so the corners close
+        // one picture over the whole wall: nothing is drawn in its doorways
+        const covered = !plan && hall.photos?.some((p) => p.wall === w && p.fromLeft < 0.02 && p.sill < 0.02 && p.width > len - 0.02);
         hall.walls[w].forEach((o, i) => {
           const end = o.fromLeft + o.width;
           // where the video gave a picture of it, the picture is shown rather than a drawing
-          const pictured = !plan && hall.photos?.some((p) => p.wall === w && Math.abs(p.fromLeft - o.fromLeft) < 0.02 && Math.abs(p.sill - o.sill) < 0.02);
+          const pictured = covered || !plan && hall.photos?.some((p) => p.wall === w && Math.abs(p.fromLeft - o.fromLeft) < 0.02 && Math.abs(p.sill - o.sill) < 0.02);
           const top = o.sill + o.height;
           parts.push(
             <WallBox key={`s${i}`} hall={hall} wall={w} a={at} b={o.fromLeft} y0={0} y1={H}>{solid()}</WallBox>,

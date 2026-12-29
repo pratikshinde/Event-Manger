@@ -20,6 +20,7 @@ const KEY = 'venue3d.videoJob';
 export const useVideoJob = create<State>(() => IDLE);
 
 let sending: XMLHttpRequest | null = null;
+let uploads = 0; // counts uploads started or cancelled, so that an old one stops sending
 let job: { id: string; name: string } | null = null;
 
 const forget = () => {
@@ -62,34 +63,78 @@ async function watch(id: string) {
   }
 }
 
-export function uploadVideo(file: File, { rotate, phone, silent, photo }: { rotate: string; phone: string; silent: boolean; photo: boolean }) {
+// hosts in front of the server limit the size of one request (Cloudflare: 100 MB), so a large video goes in pieces
+const PIECE = 10 * 1024 * 1024;
+// a request on which nothing has moved for this long is stuck (a phone that slept, a lost signal): give it up and resend
+const STALLED = 90_000;
+const NOT_SENT = 'The video could not be sent. Check your internet connection and that the server is running.';
+
+/** one request; null when it could not be sent at all */
+function send(url: string, body: Blob, done: number, total: number): Promise<{ status: number; body: { id?: string; received?: number; error?: string } } | null> {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    sending = xhr;
+    let timer: ReturnType<typeof setTimeout>;
+    const moving = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => xhr.abort(), STALLED);
+    };
+    xhr.onloadend = () => clearTimeout(timer);
+    xhr.open('POST', url);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.upload.onprogress = (e) => {
+      moving();
+      useVideoJob.setState({ percent: Math.round(((done + e.loaded) / total) * 100) });
+    };
+    xhr.upload.onload = moving;
+    xhr.onerror = () => resolve(null);
+    xhr.onabort = () => resolve(null);
+    xhr.onload = () => {
+      let answer = {};
+      try {
+        answer = JSON.parse(xhr.responseText);
+      } catch {
+        /* not from our server */
+      }
+      resolve({ status: xhr.status, body: answer });
+    };
+    moving();
+    xhr.send(body);
+  });
+}
+
+export async function uploadVideo(file: File, { rotate, phone, silent, photo }: { rotate: string; phone: string; silent: boolean; photo: boolean }) {
   const name = file.name.replace(/\.[^.]+$/, '').slice(0, 60);
   dropPhotoScan();
   useVideoJob.setState({ ...IDLE, stage: 'uploading' });
-  const xhr = new XMLHttpRequest();
-  sending = xhr;
-  xhr.open('POST', `/api/video?${new URLSearchParams({ filename: file.name, rotate, phone, silent: silent ? '1' : '', photo: photo ? '1' : '' })}`);
-  xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-  xhr.upload.onprogress = (e) => e.lengthComputable && useVideoJob.setState({ percent: Math.round((e.loaded / e.total) * 100) });
-  xhr.onerror = () => fail('The video could not be sent. Check that the server is running.');
-  xhr.onload = () => {
-    sending = null;
-    let body: { id?: string; error?: string } = {};
-    try {
-      body = JSON.parse(xhr.responseText);
-    } catch {
-      /* not from our server */
+  const mine = ++uploads;
+  const query = new URLSearchParams({ filename: file.name, rotate, phone, silent: silent ? '1' : '', photo: photo ? '1' : '' });
+  if (file.size > PIECE) {
+    query.set('upload', Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join(''));
+    query.set('total', String(file.size));
+  }
+  for (let offset = 0; ; offset += PIECE) {
+    if (file.size > PIECE) query.set('offset', String(offset));
+    const piece = file.size > PIECE ? file.slice(offset, offset + PIECE) : file;
+    let answer = await send(`/api/video?${query}`, piece, offset, file.size);
+    // a dropped connection loses one piece, not the whole video: try that piece again
+    for (let again = 1; again <= 5 && file.size > PIECE && mine === uploads && (!answer || answer.status >= 500); again++) {
+      await new Promise((r) => setTimeout(r, again * 2000));
+      if (mine === uploads) answer = await send(`/api/video?${query}`, piece, offset, file.size);
     }
-    if (xhr.status !== 200 || !body.id) return fail(body.error ?? 'The video could not be sent. Check that the server is running.');
-    job = { id: body.id, name };
+    if (mine !== uploads) return; // cancelled, or another video was chosen
+    if (answer?.status === 200 && answer.body.received !== undefined) continue;
+    sending = null;
+    if (answer?.status !== 200 || !answer.body.id) return fail(answer?.body.error ?? NOT_SENT);
+    job = { id: answer.body.id, name };
     sessionStorage.setItem(KEY, JSON.stringify(job));
     useVideoJob.setState({ stage: 'working', percent: 100 });
-    void watch(body.id);
-  };
-  xhr.send(file);
+    return void watch(job.id);
+  }
 }
 
 export function cancelVideo() {
+  uploads++;
   sending?.abort();
   sending = null;
   if (job) void fetch(`/api/video/${job.id}`, { method: 'DELETE' }).catch(() => null);

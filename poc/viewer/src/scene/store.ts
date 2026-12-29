@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { allDecor, defaultParams, getDecor } from '../decor/registry';
 import type { Entrance, SavedView, SceneDoc, SceneItem } from './schema';
-import { DEFAULT_ENTRANCE, camLive, canWalk, floorY, fpLive, hallEntrance, pathClear, setVenueHall, venue, venueFrame } from '../editor/shared';
+import { DEFAULT_ENTRANCE, camLive, canWalk, floorY, fpLive, hallEntrance, setVenueHall, venue, venueFrame, walkStart } from '../editor/shared';
 import { mainDoorX, parseHall, stageRect, type HallSpec } from '../venue/hall';
 
 const STORAGE_KEY = 'venue3d-poc-scene-v1';
@@ -50,7 +50,7 @@ function facingFrom(pos: [number, number], items: SceneItem[]): number {
     const f = venueFrame();
     tx = f.cx;
     tz = f.cz;
-  } else if (best < 2.5) {
+  } else if (best < 0.3) {
     return Math.atan2(tx - pos[0], tz - pos[1]); // on the stage: look the other way, at the audience
   }
   return Math.atan2(-(tx - pos[0]), -(tz - pos[1]));
@@ -433,7 +433,7 @@ export const useEditor = create<EditorState>((set, get) => {
       const st = get();
       const e = st.entrance;
       // coming from a seat: stand up where you were sitting, otherwise start at the entrance
-      const from = st.viewMode === 'seat' ? { x: fpLive.x, z: fpLive.z, yaw: fpLive.yaw } : { x: e.pos[0], z: e.pos[1], yaw: e.yaw };
+      const from = st.viewMode === 'seat' ? { x: fpLive.x, z: fpLive.z, yaw: fpLive.yaw } : { x: walkStart(e)[0], z: walkStart(e)[1], yaw: e.yaw };
       set({
         viewMode: 'walk',
         armedTypeId: null,
@@ -470,18 +470,15 @@ export const useEditor = create<EditorState>((set, get) => {
 
     goTo: (pos) => {
       const st = get();
-      const walking = st.viewMode === 'walk' || st.viewMode === 'seat';
+      // Any spot you can stand on, seen or behind something, turned to look at the stage from there.
       if (!canWalk(pos[0], pos[1])) return false;
-      // Already walking: keep the way you were facing, and do not walk through a wall to get there.
-      // From the design view you can pick any spot you could stand on.
-      if (walking && !pathClear([fpLive.x, fpLive.z], pos)) return false;
       set({
         viewMode: 'walk',
         armedTypeId: null,
         selectedId: null,
         spotPick: false,
         hoverSeat: null,
-        fp: nextFp([pos[0], floorY(pos[0], pos[1]) + EYE_STANDING, pos[1]], walking ? fpLive.yaw : facingFrom(pos, st.items), false),
+        fp: nextFp([pos[0], floorY(pos[0], pos[1]) + EYE_STANDING, pos[1]], facingFrom(pos, st.items), false),
       });
       return true;
     },

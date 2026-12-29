@@ -284,7 +284,13 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
         } catch {
           throw new HttpError(400, 'The message could not be read.');
         }
-        const job = await video.add(req, { owner, filename: q.get('filename') ?? '', rotate: q.get('rotate') ?? '', phone: q.get('phone') ?? '', message, silent: q.get('silent') === '1', photo: q.get('photo') === '1' });
+        let saved = '';
+        if (q.has('upload')) {
+          const piece = await video.addPart(req, { owner, filename: q.get('filename') ?? '', upload: q.get('upload'), offset: Number(q.get('offset')), total: Number(q.get('total')) });
+          if (!piece.file) return piece;
+          saved = piece.file;
+        }
+        const job = await video.add(req, { owner, filename: q.get('filename') ?? '', rotate: q.get('rotate') ?? '', phone: q.get('phone') ?? '', message, silent: q.get('silent') === '1', photo: q.get('photo') === '1', saved });
         log('video-upload', { ...req.who, job: job.id });
         return job;
       }
