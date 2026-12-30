@@ -72,7 +72,7 @@ export function AgentChat() {
   };
 
   return (
-    <div className="agent" role="dialog" aria-label="Ask for changes">
+    <div className="change-chat" role="dialog" aria-label="Ask for changes">
       <header>
         <strong>Ask for changes</strong>
         <button onClick={() => setOpen(false)} aria-label="Close the chat">

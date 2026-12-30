@@ -119,6 +119,25 @@ function VideoUpload() {
   );
 }
 
+/** the questions, then the design: no video needed */
+function PlanWithMe({ onBuild }: { onBuild: (brief: DesignBrief, venue?: string) => void }) {
+  const { answers } = useChat();
+  const complete = !nextQuestion(answers, {});
+  return (
+    <>
+      <Chat said={{}} />
+      <div className="turn">
+        {complete && (
+          <button className="next" onClick={() => onBuild({ event: 'Wedding', guests: 100, ...briefOf(answers) }, answers.venue)}>
+            Build the design
+          </button>
+        )}{' '}
+        <button onClick={() => startChat(null)}>Start again</button>
+      </div>
+    </>
+  );
+}
+
 /** The video on its way, the chat beside it, and once both are done a last check before building. */
 function FromVideo({ onBuild }: { onBuild: (file: EventFile, brief: DesignBrief, venue?: string) => void }) {
   const { stage, percent, step, seconds, result } = useVideoJob();
@@ -151,6 +170,7 @@ export function Planner() {
   const itemCount = useEditor((s) => s.items.length);
   const scanOn = useScan((s) => s.file !== null);
   const stage = useVideoJob((s) => s.stage);
+  const talking = useChat((s) => s.mode === 'new');
   const [error, setError] = useState('');
   const [ready, setReady] = useState<{ name: string; plan: Plan } | null>(null);
   useEffect(() => {
@@ -201,6 +221,21 @@ export function Planner() {
     setReady({ name: file.name, plan });
   };
 
+  /** the answers become a design in a new hall of the size given, or in the hall on screen */
+  const buildFromAnswers = (brief: DesignBrief, venue?: string) => {
+    const plan = planFromBrief(brief, hall);
+    if ('error' in plan) return setError(plan.error);
+    if (itemCount && !confirm(`Build this design? It replaces the ${itemCount} items now in the design.`)) return;
+    if (plan.newHall) {
+      useScan.getState().remove();
+      useEditor.getState().setHall({ ...plan.hall, ...(venue && { name: venue }) });
+    }
+    useEditor.getState().applyDesign(plan.items);
+    setError('');
+    startChat(null);
+    setReady({ name: venue ?? brief.event, plan });
+  };
+
   return (
     <div className="planner" role="dialog" aria-label="New design">
       <header>
@@ -226,8 +261,20 @@ export function Planner() {
             <FromVideo onBuild={buildFromVideo} />
             {error && <p className="error">{error}</p>}
           </>
+        ) : talking ? (
+          <>
+            <PlanWithMe onBuild={buildFromAnswers} />
+            {error && <p className="error">{error}</p>}
+          </>
         ) : (
           <>
+            <div className="turn">
+              <h3>Plan it with me</h3>
+              <p className="ask">Tell me about the function in English, Hindi or Kannada. I ask only what is missing.</p>
+              <button className="next" onClick={() => startChat('new')}>
+                Start
+              </button>
+            </div>
             <VideoUpload />
             <div className="turn">
               <h3>From a ready theme</h3>

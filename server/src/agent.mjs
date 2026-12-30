@@ -46,6 +46,47 @@ If the request is unclear or could mean two different things, ask one short ques
 After the tools answer, reply in one or two short sentences in the person's language, saying only what the tool answers say
 happened, including anything that did not fit. If the tools cannot do what is asked, say so plainly.`;
 
+const list = (values) => ({ type: 'array', items: { type: 'string', enum: values } });
+const one = (values) => ({ type: 'string', enum: values });
+const SIDE = ['front', 'right', 'back', 'left'];
+
+export const NOTE = tool('note_requirements', 'Write down what the person has said they want. Fill only what they said.', {
+  event: one(['Wedding', 'Reception', 'Engagement', 'Haldi', 'Mehendi', 'Sangeet', 'Birthday', 'Naming ceremony', 'Corporate']),
+  venue: { type: 'string', description: 'kind or name of the place' },
+  area: { type: 'string', description: 'size of the area as said, like "15x15 feet" or "4 x 6 metres"' },
+  guests: { type: 'integer' },
+  seating: one(['rows', 'round', 'banquet', 'floor', 'standing']),
+  stage: one(['none', 'platform', 'mandap', 'royal', 'jhoola', 'cradle', 'sweetheart', 'led', 'round', 'runway']),
+  stage_side: one(SIDE),
+  theme: one(THEMES),
+  traditional: list(['toran', 'rangoli', 'lamps', 'kalash', 'banana', 'urli', 'umbrellas', 'lanterns', 'pandal']),
+  florals: list(['arch', 'stands', 'marigold', 'wall']),
+  balloons: list(['arch', 'garland', 'columns', 'heart', 'wall']),
+  lights: list(['fairy', 'drape', 'uplighters']),
+  atEntrance: list(['carpet', 'sign', 'gate', 'planters', 'lamps']),
+  message: { type: 'string', description: 'words for the welcome board' },
+  catering: list(['counter', 'water']),
+  cateringSide: one(SIDE),
+  none_wanted: { type: 'boolean', description: 'true when they answer the question just asked with "no" or "nothing"' },
+  usual: { type: 'boolean', description: 'true when they say you decide, or the usual one' },
+  language: one(['en', 'hi', 'kn']),
+}, ['language']);
+
+const READER = `You take down the requirements for an event decoration. The person writes in English, Hindi, Kannada or a mix.
+Call note_requirements once with only what this message says. Never guess or add anything they did not say.
+"jhoola" or a swing is stage jhoola; a mantap is stage mandap; "kurchi" or "kursi" are chairs (seating rows).
+If they want balloons, flowers, lights or decoration but name no particular kind, leave that field out; do not list them all.
+"You decide" means usual is true and no other field.
+language is the language they wrote in (hi for Hindi in any script, kn for Kannada in any script).`;
+
+/** what the person typed, and the question they were answering */
+export function readAsked(body) {
+  const text = typeof body?.text === 'string' ? body.text.trim() : '';
+  const asked = typeof body?.asked === 'string' && /^[a-zA-Z]{2,20}$/.test(body.asked) ? body.asked : '';
+  if (!text || text.length > 1000) throw bad();
+  return { text, asked };
+}
+
 const bad = () => new AgentError(400, 'That message could not be read.');
 
 /** The conversation as the browser sent it, cut down to what the model may be given. */
@@ -86,14 +127,12 @@ export function createAgent({ url = 'http://127.0.0.1:11435', model = 'qwen3.5:9
 
   const post = (body) => fetch(`${url}/api/chat`, { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(180_000) });
 
-  return {
-    /** the model's next step: words, or tools to run */
-    async chat(messages) {
+  async function run(messages, tools) {
       if (busy) throw new AgentError(409, 'The designer is still answering. Wait a moment.');
       busy = true;
       try {
         await start();
-        const res = await post({ model, messages: [{ role: 'system', content: SYSTEM }, ...messages], tools: TOOLS, stream: false, think: false, keep_alive: '3m', options: { temperature: 0, num_ctx: 8192 } });
+        const res = await post({ model, messages, tools, stream: false, think: false, keep_alive: '3m', options: { temperature: 0, num_ctx: 8192 } });
         if (!res.ok) {
           log('agent-failed', { status: res.status, message: (await res.text()).slice(0, 300) });
           throw new AgentError(503, 'The model on this computer could not answer.');
@@ -107,6 +146,17 @@ export function createAgent({ url = 'http://127.0.0.1:11435', model = 'qwen3.5:9
       } finally {
         busy = false;
       }
+  }
+
+  return {
+    /** the model's next step: words, or tools to run */
+    chat: (messages) => run([{ role: 'system', content: SYSTEM }, ...messages], TOOLS),
+
+    /** what a message asks for, as fields; the browser checks them */
+    async read({ text, asked }) {
+      const answer = await run([{ role: 'system', content: READER }, { role: 'user', content: `${asked ? `[They were asked about: ${asked}]\n` : ''}${text}` }], [NOTE]);
+      const call = answer.tool_calls.find((c) => c.function?.name === 'note_requirements');
+      return { said: call?.function.arguments ?? {} };
     },
 
     /** gives the graphics card back, before a video needs it */

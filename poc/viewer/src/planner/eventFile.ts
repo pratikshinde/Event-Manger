@@ -46,7 +46,7 @@ const SEATING = ['rows', 'round', 'banquet', 'floor', 'standing'];
 const one = <T extends string>(v: unknown, allowed: readonly T[]) => (allowed.includes(v as T) ? (v as T) : undefined);
 const within = (v: unknown, min: number, max: number) => (Number.isFinite(Number(v)) && v !== null ? Math.round(Math.min(max, Math.max(min, Number(v))) * 10) / 10 : undefined);
 
-function readBrief(b: any): Partial<DesignBrief> {
+export function readBrief(b: any): Partial<DesignBrief> {
   const out: any = {
     event: one(b?.event, Object.keys(USUAL) as EventType[]),
     guests: Number(b?.guests) > 0 ? Math.min(5000, Math.round(Number(b.guests))) : undefined,

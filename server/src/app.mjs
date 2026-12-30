@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
-import { AgentError, readMessages } from './agent.mjs';
+import { AgentError, readAsked, readMessages } from './agent.mjs';
 import { VideoError } from './video.mjs';
 import { SESSION_DAYS, checkPassword, endOtherSessions, endSession, failureLimit, hashPassword, sameSecret, sessionUser, startSession } from './auth.mjs';
 
@@ -268,12 +268,13 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
       throw new HttpError(405, 'Not allowed.');
     }
 
-    if (path === '/api/agent' && method === 'POST') {
+    if ((path === '/api/agent' || path === '/api/agent/read') && method === 'POST') {
       // runs a model on this computer: signed-in people only, unless nobody else can reach it
       if (!user && !atThisComputer(req)) throw new HttpError(401, 'Sign in first.');
       if (!agent) throw new HttpError(503, 'This server has no design chat.');
       if (video?.busy) throw new HttpError(409, 'A video is being processed. The chat is back when it is done.');
-      return agent.chat(readMessages((await readJson(req)).messages));
+      const body = await readJson(req);
+      return path === '/api/agent' ? agent.chat(readMessages(body.messages)) : agent.read(readAsked(body));
     }
 
     const upload = /^\/api\/video(?:\/([\w-]+)(\/scan)?)?$/.exec(path);
