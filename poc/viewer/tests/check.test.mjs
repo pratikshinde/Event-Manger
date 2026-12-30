@@ -22,6 +22,15 @@ test('a small room is planned with the main door clear, and says how many fit', 
   }
 });
 
+test('a hall too narrow for the usual spacing still gets a table on each side of the aisle', () => {
+  for (const width of [8, 8.5, 9, 12]) {
+    const plan = generatePlan({ eventType: 'Birthday', hall: { width, length: 14, height: 4 }, seating: 'round', guests: 60, stage: 'platform', balloons: [], florals: ['stands'], lights: [], entrance: [], theme: 'Pastel', message: '' }, null);
+    const xs = plan.items.filter((i) => i.typeId === 'roundTable').map((i) => i.pos[0]);
+    assert.ok(xs.some((x) => x < 0) && xs.some((x) => x > 0) && plan.seats >= 24, `${width} m: ${plan.seats} seats`);
+    assert.deepEqual(checkDesign(plan.hall, plan.items).filter((p) => /table/.test(p.text)), []);
+  }
+});
+
 test('a thing on the chairs is found, moved clear, and nothing is taken away', () => {
   const chairs = items.find((i) => i.typeId === 'chairRows');
   const bad = [...items, item('w', 'balloonWall', [...chairs.pos], [3, 0])];

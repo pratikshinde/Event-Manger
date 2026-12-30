@@ -407,10 +407,10 @@ export function generatePlan(a: Answers, currentHall: HallSpec | null): Plan | {
   let seats = 0;
 
   /** x positions either side of the aisle for things `2*half` wide, nearest the middle first */
-  const columns = (half: number, pitch: number) => {
+  const columns = (half: number, pitch: number, wallGap = side) => {
     const out: number[] = [];
     const inner = aisle / 2 + half;
-    for (let x = inner; x + half <= W / 2 - side; x += pitch) out.push(-x, x);
+    for (let x = inner; x + half <= W / 2 - wallGap + 1e-6; x += pitch) out.push(-x, x);
     return out.length ? out : [0];
   };
 
@@ -478,10 +478,12 @@ export function generatePlan(a: Answers, currentHall: HallSpec | null): Plan | {
       add('chairRows', b.x, b.z + ((b.rows - 1) * RG) / 2, { seatSpacing: SP, rowSpacing: RG, aisleEvery: 0, chairColor: t.chair }, [b.n * SP + 0.002, b.rows * RG + 0.002]);
   };
   if (guests > 0 && a.seating === 'round') {
-    const d = small ? 1.2 : 1.8;
-    const per = small ? 6 : 8;
-    const r = d / 2 + (small ? 0.55 : 0.6);
-    const xs = columns(r, 2 * r + 0.5);
+    // the usual table with room to walk by the walls; in a narrower hall the walls come closer, then the tables shrink
+    const sizes = (small ? [[1.2, 6, side]] : [[1.8, 8, side], [1.8, 8, 0.3], [1.5, 7, 0.3], [1.2, 6, 0.3]]) as [number, number, number][];
+    const reach = (d: number) => d / 2 + (small ? 0.55 : 0.6);
+    const [d, per, wallGap] = sizes.find(([d, , gap]) => aisle / 2 + 2 * reach(d) <= W / 2 - gap + 1e-6) ?? sizes[0];
+    const r = reach(d);
+    const xs = columns(r, 2 * r + 0.5, wallGap);
     for (let z = front + r; z + r <= back + 1e-6 && seats < guests; z += 2 * r + 0.3)
       for (const x of xs) {
         if (seats >= guests || inTheWay(x, z, r, r)) continue;
