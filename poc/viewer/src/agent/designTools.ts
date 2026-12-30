@@ -185,6 +185,11 @@ function seat(hall: HallSpec, items: SceneItem[], total: number, style?: Seating
   return done(next, got < total ? `Only ${got} of ${total} seats fit; ${got} are set out.` : `There are now ${got} seats.`);
 }
 
+/** the chairs and tables set out again by the layout rules, for the same or a wanted number */
+export function reseat(hall: HallSpec, items: SceneItem[], total: number) {
+  return total > 0 ? seat(hall, items, total).items : items;
+}
+
 const TOOLS: Record<string, (hall: HallSpec, items: SceneItem[], args: Args) => Result> = {
   add_item(hall, items, { item, where }) {
     const thing = typeof item === 'string' && Object.hasOwn(THINGS, item) ? THINGS[item] : undefined;

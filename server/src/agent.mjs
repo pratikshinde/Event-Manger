@@ -36,6 +36,7 @@ export const TOOLS = [
   tool('set_stage', 'Change the kind of stage or which wall it is on. front is the wall it starts on, opposite the door.', { style: { type: 'string', enum: ['none', 'platform', 'mandap', 'royal', 'jhoola', 'cradle', 'sweetheart', 'led', 'round', 'runway'] }, side: { type: 'string', enum: ['front', 'left', 'right'] } }, []),
   tool('set_theme', 'Change the colours of the whole design. Use this whenever colours are asked for without naming a thing, such as "make it blue and silver".', { theme: { type: 'string', enum: THEMES } }, ['theme']),
   tool('paint_items', 'Change the colour of one kind of thing only, and only when the person names that thing, such as "red chairs".', { item: { type: 'string', enum: [...ITEMS, 'balloons', 'flowers', 'seating', 'stage'] }, colour: { type: 'string', enum: COLOURS } }, ['item', 'colour']),
+  tool('check_design', 'Look for blocked doors, things on top of each other and a hidden stage. Set fix only when asked to fix or correct them.', { fix: { type: 'boolean' } }, []),
   tool('set_welcome_text', 'Change the words on the welcome sign.', { text: { type: 'string' } }, ['text']),
 ];
 

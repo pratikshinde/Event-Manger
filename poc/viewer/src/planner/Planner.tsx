@@ -5,6 +5,7 @@ import { useScan } from '../scan/scanStore';
 import { money } from '../decor/util';
 import { totalOf } from '../pricing/rates';
 import { currentPrices } from '../pricing/store';
+import { fixDesign } from '../agent/check';
 import { generatePlan, type EventType, type Plan } from './generate';
 import { READY, themeAnswers, themeColours } from './themes';
 import { planFromBrief, planFromVideo, type DesignBrief } from './brief';
@@ -162,6 +163,13 @@ function FromVideo({ onBuild }: { onBuild: (file: EventFile, brief: DesignBrief,
   );
 }
 
+/** the agent looks over a design it has just planned: things in the way are moved, the rest is said */
+function checked(plan: Plan) {
+  const { items, left } = fixDesign(plan.hall, plan.items, plan.seats);
+  plan.items = items;
+  plan.notes.push(...left.map((p) => `Please look: ${p.text}`));
+}
+
 const estimate = (plan: Plan) => totalOf(plan.items, currentPrices().rates);
 
 export function Planner() {
@@ -208,6 +216,7 @@ export function Planner() {
     const made = planFromVideo(brief, file.filmed, hall, file.look, file.venue);
     if ('error' in made) return setError(made.error);
     const { plan, filmed, turn } = made;
+    checked(plan);
     if (itemCount && !confirm(`Build this design? It replaces the ${itemCount} items now in the design.`)) return;
     if (scanOn) useScan.getState().remove();
     useEditor.getState().setHall({ ...plan.hall, ...(venue && { name: venue }), ...(filmed.length > 1 && { filmed }) });
@@ -225,6 +234,7 @@ export function Planner() {
   const buildFromAnswers = (brief: DesignBrief, venue?: string) => {
     const plan = planFromBrief(brief, hall);
     if ('error' in plan) return setError(plan.error);
+    checked(plan);
     if (itemCount && !confirm(`Build this design? It replaces the ${itemCount} items now in the design.`)) return;
     if (plan.newHall) {
       useScan.getState().remove();

@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fakeBrowser, fakeCanvas, loader } from './load.mjs';
+
+fakeBrowser();
+const load = await loader();
+await load('decor/index.ts');
+const { generatePlan } = await load('planner/generate.ts');
+const { checkDesign, fixDesign } = await load('agent/check.ts');
+fakeCanvas();
+
+const { hall, items } = generatePlan({ eventType: 'Birthday', hall: { width: 12, length: 18, height: 4 }, seating: 'rows', guests: 40, stage: 'platform', balloons: ['arch'], florals: [], lights: ['fairy'], entrance: ['sign'], theme: 'Pastel', message: 'Hi' }, null);
+const item = (id, typeId, pos, span = [0, 0], params = {}) => ({ id, typeId, pos, rotY: 0, span, params });
+
+test('an ordinary design has nothing wrong with it', () => assert.deepEqual(checkDesign(hall, items), []));
+
+test('a thing on the chairs is found, moved clear, and nothing is taken away', () => {
+  const chairs = items.find((i) => i.typeId === 'chairRows');
+  const bad = [...items, item('w', 'balloonWall', [...chairs.pos], [3, 0])];
+  assert.ok(checkDesign(hall, bad).some((p) => /balloon wall and the chairs/.test(p.text)));
+  const done = fixDesign(hall, bad);
+  assert.deepEqual(done.left, []);
+  assert.equal(done.items.length, bad.length);
+});
+
+test('a blocked door, a wall gone through and missing seats are reported', () => {
+  const texts = checkDesign(hall, [...items, item('a', 'waterStation', [0, 8.6]), item('b', 'flowerStand', [5.95, 0])], 100).map((p) => p.text);
+  assert.ok(texts.some((t) => /in the way of the main door/.test(t)));
+  assert.ok(texts.some((t) => /goes through a wall/.test(t)));
+  assert.ok(texts.includes('Only 40 of the 100 seats are there.'));
+});
+
+test('something tall in front of the stage is moved aside', () => {
+  const bad = [...items, item('h', 'balloonShape', [0, -4], [0, 0], { size: 1.5 })];
+  assert.ok(checkDesign(hall, bad).some((p) => /hides the stage/.test(p.text)));
+  assert.deepEqual(fixDesign(hall, bad).left, []);
+});
+
+test('a long wall across the view is moved until all of it is out of the way', () => {
+  const done = fixDesign(hall, [...items, item('f', 'floralWall', [0, 0], [4, 0])]);
+  assert.deepEqual(done.left, []);
+  const wall = done.items.find((i) => i.id === 'f');
+  const stage = done.items.find((i) => i.typeId === 'stage');
+  const behindSeats = wall.pos[1] > Math.max(...done.items.filter((i) => i.typeId === 'chairRows').map((i) => i.pos[1] + i.span[1] / 2));
+  assert.ok(behindSeats || Math.abs(wall.pos[0]) - 2 >= stage.span[0] / 4 - 0.01, `still in view at ${wall.pos}`);
+});

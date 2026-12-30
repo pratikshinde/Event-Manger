@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePlanner } from '../planner/Planner';
 import { isPreview, useEditor } from '../scene/store';
+import { fixDesign } from './check';
+import { seatCount } from './designTools';
 import { converse, type Ask, type Message } from './converse';
 
 // "Ask for changes": the person types what they want different, and the design changes.
@@ -10,6 +12,8 @@ interface Line {
   text: string;
   /** what was really changed, so the words can be checked against it */
   done?: string[];
+  /** what the change left wrong */
+  problems?: string[];
 }
 
 const ask: Ask = async (messages) => {
@@ -62,13 +66,21 @@ export function AgentChat() {
       if (useEditor.getState().items !== before) throw new Error('The design was changed while I was working, so I left it alone. Ask again.');
       if (turn.changed) useEditor.getState().replaceItems(turn.items);
       const reply = turn.reply || [...turn.changes, ...turn.failed].join(' ') || 'I did not understand that. Please say it another way.';
-      setLines((l) => [...l, { who: 'designer', text: reply, done: turn.changes.length ? turn.changes : ['Nothing was changed.'] }]);
+      setLines((l) => [...l, { who: 'designer', text: reply, done: turn.changes.length ? turn.changes : ['Nothing was changed.'], problems: turn.problems }]);
       history.current = [...history.current, { role: 'user' as const, content: said }, { role: 'assistant' as const, content: reply }].slice(-8);
     } catch (e) {
       setLines((l) => [...l, { who: 'designer', text: (e as Error).message }]);
     } finally {
       setBusy(false);
     }
+  };
+
+  const fix = () => {
+    const now = useEditor.getState().items;
+    const result = fixDesign(hall, now, seatCount(now));
+    if (result.changed) useEditor.getState().replaceItems(result.items);
+    const text = [result.fixed.length ? `Fixed: ${result.fixed.join(' ')}` : 'I could not move anything to a better place.', result.left.length ? `Please look at these yourself: ${result.left.map((p) => p.text).join(' ')}` : ''].join(' ');
+    setLines((l) => [...l.map((line) => ({ ...line, problems: undefined })), { who: 'designer', text }]);
   };
 
   return (
@@ -85,6 +97,14 @@ export function AgentChat() {
           <div key={i}>
             <p className={line.who === 'you' ? 'you' : ''}>{line.text}</p>
             {line.done && <p className="done">{line.done.join(' ')}</p>}
+            {!!line.problems?.length && (
+              <>
+                <p className="warn">{line.problems.join(' ')}</p>
+                <button onClick={fix} disabled={busy}>
+                  Fix this
+                </button>
+              </>
+            )}
           </div>
         ))}
         {busy && <p className="done">Working on it… the first answer can take a minute.</p>}
