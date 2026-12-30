@@ -478,12 +478,20 @@ export function generatePlan(a: Answers, currentHall: HallSpec | null): Plan | {
       add('chairRows', b.x, b.z + ((b.rows - 1) * RG) / 2, { seatSpacing: SP, rowSpacing: RG, aisleEvery: 0, chairColor: t.chair }, [b.n * SP + 0.002, b.rows * RG + 0.002]);
   };
   if (guests > 0 && a.seating === 'round') {
-    // the usual table with room to walk by the walls; in a narrower hall the walls come closer, then the tables shrink
-    const sizes = (small ? [[1.2, 6, side]] : [[1.8, 8, side], [1.8, 8, 0.3], [1.5, 7, 0.3], [1.2, 6, 0.3]]) as [number, number, number][];
-    const reach = (d: number) => d / 2 + (small ? 0.55 : 0.6);
-    const [d, per, wallGap] = sizes.find(([d, , gap]) => aisle / 2 + 2 * reach(d) <= W / 2 - gap + 1e-6) ?? sizes[0];
-    const r = reach(d);
-    const xs = columns(r, 2 * r + 0.5, wallGap);
+    // The usual table with room to walk by the walls. Where that cannot seat everyone, the tables and walls come closer,
+    // then the tables shrink: [diameter, chairs, walking space by the wall, space between columns]
+    const sizes = (small ? [[1.2, 6, side, 0.5]] : [[1.8, 8, side, 0.5], [1.8, 8, 0.3, 0.3], [1.5, 7, 0.3, 0.3], [1.2, 6, 0.3, 0.3]]) as [number, number, number, number][];
+    const choices = sizes.map(([d, per, wallGap, between]) => {
+      const r = d / 2 + (small ? 0.55 : 0.6);
+      const xs = columns(r, 2 * r + between, wallGap);
+      // tables that fit between the front and the back, without doors and pillars taken into account
+      let places = 0;
+      for (let z = front + r; z + r <= back + 1e-6; z += 2 * r + 0.3) places += xs.filter((x) => !inTheWay(x, z, r, r)).length;
+      return { d, per, r, xs, holds: places * per };
+    });
+    const chosen = choices.find((c) => c.holds >= guests) ?? choices.reduce((best, c) => (c.holds > best.holds ? c : best));
+    const { d, per, r, xs } = chosen;
+    if (chosen !== choices[0]) notes.push('The tables are closer or smaller than usual, so that more people can sit.');
     for (let z = front + r; z + r <= back + 1e-6 && seats < guests; z += 2 * r + 0.3)
       for (const x of xs) {
         if (seats >= guests || inTheWay(x, z, r, r)) continue;

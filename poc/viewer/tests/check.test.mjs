@@ -31,6 +31,16 @@ test('a hall too narrow for the usual spacing still gets a table on each side of
   }
 });
 
+test('tables come closer only when more people must sit', () => {
+  const plan = (guests) => generatePlan({ eventType: 'Birthday', hall: { width: 14, length: 16, height: 4 }, seating: 'round', guests, stage: 'platform', balloons: [], florals: [], lights: [], entrance: [], theme: 'Pastel', message: '' }, null);
+  const few = plan(24);
+  const many = plan(80);
+  assert.ok(few.items.filter((i) => i.typeId === 'roundTable').every((i) => i.params.diameter === 1.8));
+  assert.ok(!few.notes.some((n) => /closer or smaller/.test(n)));
+  assert.ok(many.seats >= 60 && many.notes.some((n) => /closer or smaller/.test(n)), `${many.seats} seats`);
+  assert.deepEqual(checkDesign(many.hall, many.items).filter((p) => /table/.test(p.text)), []);
+});
+
 test('a thing on the chairs is found, moved clear, and nothing is taken away', () => {
   const chairs = items.find((i) => i.typeId === 'chairRows');
   const bad = [...items, item('w', 'balloonWall', [...chairs.pos], [3, 0])];
