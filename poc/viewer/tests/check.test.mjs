@@ -14,6 +14,14 @@ const item = (id, typeId, pos, span = [0, 0], params = {}) => ({ id, typeId, pos
 
 test('an ordinary design has nothing wrong with it', () => assert.deepEqual(checkDesign(hall, items), []));
 
+test('a small room is planned with the main door clear, and says how many fit', () => {
+  for (const seating of ['rows', 'round', 'floor']) {
+    const plan = generatePlan({ eventType: 'Birthday', hall: { width: 4.6, length: 4.6, height: 3 }, seating, guests: 40, stage: 'platform', balloons: [], florals: [], lights: [], entrance: [], theme: 'Pastel', message: '' }, null);
+    assert.deepEqual(checkDesign(plan.hall, plan.items).filter((p) => /door/.test(p.text)), [], seating);
+    assert.ok(plan.seats > 0 && plan.notes.some((n) => /seats fit/.test(n)), seating);
+  }
+});
+
 test('a thing on the chairs is found, moved clear, and nothing is taken away', () => {
   const chairs = items.find((i) => i.typeId === 'chairRows');
   const bad = [...items, item('w', 'balloonWall', [...chairs.pos], [3, 0])];

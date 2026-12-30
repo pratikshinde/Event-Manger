@@ -313,6 +313,16 @@ export function generatePlan(a: Answers, currentHall: HallSpec | null): Plan | {
     }),
   ];
   clear.push(...built);
+  // the floor just inside a door at the back of the seats stays free, however small the room: people must get in
+  const doorsteps = room.walls.entrance
+    .filter((o) => o.type === 'door')
+    .map((o) => {
+      const mid = o.fromLeft + o.width / 2;
+      const half = Math.min(o.width, 1.2) / 2;
+      const ends = [mid - half, mid + half].map((d) => onWall(room, 'entrance', d)[0]);
+      return { x0: Math.min(...ends), x1: Math.max(...ends), z0: L / 2 - 0.8, z1: L / 2 };
+    });
+  clear.push(...doorsteps);
   /** those and the pillars, which catering must not stand in either */
   const solid = [...built, ...pillars.map((p) => ({ x0: p.x - p.r, x1: p.x + p.r, z0: p.z - p.r, z1: p.z + p.r }))];
   /** stretches of the side walls already in use, as ranges of z */
@@ -531,7 +541,7 @@ export function generatePlan(a: Answers, currentHall: HallSpec | null): Plan | {
     rows();
     if (seats > 0) notes.push('Tables do not fit in the space left, so I set out chairs instead.');
   }
-  if (a.seating !== 'standing' && seats < guests) notes.push(`Only ${seats} of ${guests} seats fit with this stage and seating style. Try rows, a smaller stage or a bigger hall.`);
+  if (a.seating !== 'standing' && seats < guests) notes.push(`Only ${seats} of ${guests} seats fit with this stage and seating style, keeping the doors clear. Try rows, a smaller stage or a bigger hall.`);
   if (a.seating === 'standing' && seats < guests) notes.push(`Standing tables fit for about ${seats} of ${guests} guests.`);
 
   // ---------- balloons, florals, lights ----------
