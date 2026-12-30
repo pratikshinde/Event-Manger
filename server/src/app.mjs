@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
+import { AgentError, readMessages } from './agent.mjs';
 import { VideoError } from './video.mjs';
 import { SESSION_DAYS, checkPassword, endOtherSessions, endSession, failureLimit, hashPassword, sameSecret, sessionUser, startSession } from './auth.mjs';
 
@@ -111,9 +112,10 @@ const SEND = Symbol('file');
  * @param limits how much one company may keep
  * @param video the video jobs from video.mjs, if this computer can process videos
  * @param openLocally true when only this computer can reach the server: videos may then be uploaded without signing in
+ * @param agent the design chat from agent.mjs, if this computer has a model
  * @param log called with (event, fields) for what is worth knowing later
  */
-export function createApp({ db, signupCode = '', allowSignup = true, secureCookie = false, distDir, trustProxy = false, limits = {}, video = null, openLocally = false, log = () => {} }) {
+export function createApp({ db, signupCode = '', allowSignup = true, secureCookie = false, distDir, trustProxy = false, limits = {}, video = null, agent = null, openLocally = false, log = () => {} }) {
   const reports = failureLimit(20);
   const { projects: maxProjects = 500, bytes: maxBytes = 100 * 1024 * 1024 } = limits;
   // wrong passwords are counted for each visitor, so a stranger cannot easily lock someone else out;
@@ -266,6 +268,14 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
       throw new HttpError(405, 'Not allowed.');
     }
 
+    if (path === '/api/agent' && method === 'POST') {
+      // runs a model on this computer: signed-in people only, unless nobody else can reach it
+      if (!user && !atThisComputer(req)) throw new HttpError(401, 'Sign in first.');
+      if (!agent) throw new HttpError(503, 'This server has no design chat.');
+      if (video?.busy) throw new HttpError(409, 'A video is being processed. The chat is back when it is done.');
+      return agent.chat(readMessages((await readJson(req)).messages));
+    }
+
     const upload = /^\/api\/video(?:\/([\w-]+)(\/scan)?)?$/.exec(path);
     if (upload) {
       // processing a video runs programs on this computer: signed-in people only, unless nobody else can reach it
@@ -285,6 +295,7 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
           throw new HttpError(400, 'The message could not be read.');
         }
         let saved = '';
+        await agent?.unload(); // the video steps need the graphics card
         if (q.has('upload')) {
           const piece = await video.addPart(req, { owner, filename: q.get('filename') ?? '', upload: q.get('upload'), offset: Number(q.get('offset')), total: Number(q.get('total')) });
           if (!piece.file) return piece;
@@ -393,7 +404,7 @@ export function createApp({ db, signupCode = '', allowSignup = true, secureCooki
       res.end(JSON.stringify(body));
     } catch (e) {
       req.resume(); // a refused upload is read and thrown away, so the answer reaches the browser
-      const known = e instanceof HttpError || e instanceof VideoError;
+      const known = e instanceof HttpError || e instanceof VideoError || e instanceof AgentError;
       if (!known) {
         console.error(e);
         log('server-error', { path: req.url.split('?')[0].slice(0, 200), stack: String(e?.stack ?? e).slice(0, 2000) });

@@ -79,6 +79,9 @@ function VideoUpload() {
   return (
     <div className="turn">
       <h3>From a video</h3>
+      <p className="muted">
+        See how your video is used in the <a href="/privacy.html" target="_blank">privacy policy</a>.
+      </p>
       <p className="ask">Film your hall, then choose how to tell me what you want.</p>
       {signInFirst && (
         <>
@@ -182,7 +185,7 @@ export function Planner() {
 
   /** the reviewed requirements become a design, from the same templates as everything else */
   const buildFromVideo = (file: EventFile, brief: DesignBrief, venue?: string) => {
-    const made = planFromVideo(brief, file.filmed, hall, file.look);
+    const made = planFromVideo(brief, file.filmed, hall, file.look, file.venue);
     if ('error' in made) return setError(made.error);
     const { plan, filmed, turn } = made;
     if (itemCount && !confirm(`Build this design? It replaces the ${itemCount} items now in the design.`)) return;
@@ -192,7 +195,8 @@ export function Planner() {
     setError('');
     photoScanBuilt(turn);
     // the real pictures line up only with the room that was filmed, not with another hall that was open
-    keepPhotos(brief.hall && file.photos ? photosInHall(file.photos, file.filmed, turn, file.middle, file.room ? Math.sqrt((brief.hall.width * brief.hall.length) / (file.room.width * file.room.length)) : 1) : [], plan.hall);
+    // a built room is turned to its walls, which the pictures are not
+    keepPhotos(brief.hall && file.photos && !file.venue ? photosInHall(file.photos, file.filmed, turn, file.middle, file.room ? Math.sqrt((brief.hall.width * brief.hall.length) / (file.room.width * file.room.length)) : 1) : [], plan.hall);
     cancelVideo(); // the video has become a design
     setReady({ name: file.name, plan });
   };

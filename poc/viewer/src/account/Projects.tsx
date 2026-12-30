@@ -37,6 +37,14 @@ function SignIn() {
           <input name="code" type="text" required />
         </label>
       )}
+      {making && (
+        <label className="check">
+          <input type="checkbox" required />
+          <span>
+            I accept the <a href="/terms.html" target="_blank">terms of use</a> and have read the <a href="/privacy.html" target="_blank">privacy policy</a>.
+          </span>
+        </label>
+      )}
       <button className="main" disabled={busy}>{making ? 'Create account' : 'Sign in'}</button>
       {server?.signup && (
         <button type="button" className="link" onClick={() => (setMaking(!making), useAccount.setState({ error: '' }))}>

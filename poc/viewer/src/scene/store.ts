@@ -223,6 +223,8 @@ export interface EditorState {
   clear: () => void;
   /** replace everything with a generated design, as one step that Undo reverses */
   applyDesign: (items: SceneItem[]) => void;
+  /** the items after a change asked for in the chat: one step for undo, and the view stays where it is */
+  replaceItems: (items: SceneItem[]) => void;
   load: (doc: unknown) => number;
   toDoc: () => SceneDoc;
 
@@ -370,6 +372,11 @@ export const useEditor = create<EditorState>((set, get) => {
 
     clear: () => {
       commit([]);
+      set({ selectedId: null });
+    },
+
+    replaceItems: (next) => {
+      commit(sanitize(next).items);
       set({ selectedId: null });
     },
 

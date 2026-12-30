@@ -12,6 +12,9 @@
 #   -NoScan    only the spoken requirements
 #   -Language  kn, hi or en, if the spoken language is detected wrongly. Kannada, Hindi and English can be mixed.
 #
+# With the environment variable VENUE_ROOM_BUILDER=1 and an Anthropic API key, Claude also builds the room itself from
+# the pictures (scripts\room_builder.py): pictures of the place are sent to Anthropic and the account is charged.
+#
 # Writes data\out\<name>.event.json. In the app: New design > Upload video.
 # Needs ..\ai\.venv and ..\ai\ollama (see ..\ai\README.md), and for the room the WSL setup of make_3d.ps1.
 param(
@@ -131,23 +134,35 @@ if ($Scan -and -not $NoScan -and (Test-Path $tour)) {
   }
 }
 
-# the walls as they really look, cut from many views of the video and put on the drawn room
+# the walls as they really look, cut from many views of the video and put on the drawn room. And, only when switched on
+# with VENUE_ROOM_BUILDER=1, the room built by Claude: that sends pictures of the place to Anthropic and is charged.
 $views = Join-Path $out "$Scan.frames.json"
+$room = Join-Path $out "$Name.venue.json"
+$buildRoom = $env:VENUE_ROOM_BUILDER -eq '1'
 if ($Scan -and -not $NoScan -and (Test-Path $views)) {
-  if (Test-Path $look) {
-    Write-Host '   copying your walls onto the room'
+  if ((Test-Path $look) -or $buildRoom) {
+    $py = Join-Path $ai '.venv\Scripts\python.exe'
     $ErrorActionPreference = 'Continue'
-    & (Join-Path $ai '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'scripts\photo_depth.py') $views
-    if ($LASTEXITCODE -eq 0) { & (Join-Path $ai '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'scripts\wall_pictures.py') $views $measured $look }
+    & $py (Join-Path $PSScriptRoot 'scripts\photo_depth.py') $views
+    $deep = $LASTEXITCODE -eq 0
+    if ($deep -and (Test-Path $look)) {
+      Write-Host '   copying your walls onto the room'
+      & $py (Join-Path $PSScriptRoot 'scripts\wall_pictures.py') $views $measured $look
+      if ($LASTEXITCODE -ne 0) { Write-Warning 'The walls could not be copied: they are drawn instead.' }
+    }
+    if ($buildRoom) {
+      Write-Host '   building your room with Claude'
+      & $py (Join-Path $PSScriptRoot 'scripts\room_builder.py') $views $measured $room
+      if ($LASTEXITCODE -ne 0) { Write-Warning 'Claude could not build the room: the simpler room is used.' }
+    }
     $ErrorActionPreference = 'Stop'
-    if ($LASTEXITCODE -ne 0) { Write-Warning 'The walls could not be copied: they are drawn instead.' }
   }
   Remove-Item -LiteralPath $views
 }
 
 # 4. one file for the app
 $a = @((Join-Path $PSScriptRoot 'scripts\event_file.py'), '--name', $Name, '--out', $event, '--speech', $speech)
-if ($Scan -and -not $NoScan) { $a += @('--scan', $measured, '--tour', $tour, '--look', $look, '--photos', $photos) }
+if ($Scan -and -not $NoScan) { $a += @('--scan', $measured, '--tour', $tour, '--look', $look, '--photos', $photos, '--venue', $room) }
 & $Python @a
 if ($LASTEXITCODE -ne 0) { throw 'Could not write the event file.' }
 Write-Host ("Ready in {0:n1} min: $event  (in the app: New design > Upload video)" -f $clock.Elapsed.TotalMinutes)

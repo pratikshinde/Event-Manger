@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 
 
-def build(name, speech=None, scan=None, tour=None, look=None, photos=None):
+def build(name, speech=None, scan=None, tour=None, look=None, photos=None, venue=None):
     out = {"format": "venue3d-event", "version": 1, "name": name, "heard": "", "original": "", "brief": {}}
     if speech:
         out["heard"] = speech.get("english", {}).get("text", "")
@@ -25,6 +25,8 @@ def build(name, speech=None, scan=None, tour=None, look=None, photos=None):
         out["photos"] = photos
     if look:
         out["look"] = look
+    if venue:
+        out["venue"] = venue  # the room itself, built by room_builder.py: used in place of one drawn from `look`
     if tour:
         # the walk as filmed: [camera, what it looks at] points, thinned to what a smooth preview needs
         points = [p for stop in tour for p in stop.get("path", [])]
@@ -37,11 +39,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--name", required=True)
     ap.add_argument("--out", required=True)
-    for part in ("speech", "scan", "tour", "look", "photos"):
+    for part in ("speech", "scan", "tour", "look", "photos", "venue"):
         ap.add_argument(f"--{part}")
     args = ap.parse_args()
     read = lambda path: json.loads(Path(path).read_text(encoding="utf-8")) if path and Path(path).is_file() else None
-    result = build(args.name, read(args.speech), read(args.scan), read(args.tour), read(args.look), read(args.photos))
+    result = build(args.name, read(args.speech), read(args.scan), read(args.tour), read(args.look), read(args.photos), read(args.venue))
     Path(args.out).write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"Said: {len(result['brief'])} requirements. Room: {result.get('hall', 'not measured')}. "
           f"Filmed path: {len(result.get('filmed', []))} points.")

@@ -1,7 +1,7 @@
 // Reads the file the video step writes (pipeline/video_to_event.ps1): what was asked for out loud, the room's size and
 // the filmed path. The speech model can be wrong or incomplete, so everything is checked and then shown for review.
 
-import type { HallSpec } from '../venue/hall';
+import { parseHall, type HallSpec } from '../venue/hall';
 import type { DesignBrief } from './brief';
 import { THEMES, USUAL, type EventType } from './generate';
 import { readLook, type RoomLook } from './roomLook';
@@ -20,6 +20,8 @@ export interface EventFile {
   filmed: [V3, V3][];
   /** what the room looked like */
   look?: RoomLook;
+  /** the room itself, built from the video; used in place of one drawn from `look` */
+  venue?: HallSpec;
   /** real pictures from the video, as the camera saw them */
   photos?: Photo[];
   /** the middle of the room [x, z] in the camera's frame, when the walls were found */
@@ -69,7 +71,9 @@ export function parseEventFile(input: unknown): EventFile | { error: string } {
   const l = within(d.hall?.length, 3, 80);
   const h = within(d.hall?.height, 3, 15);
   const point = (p: unknown): p is V3 => Array.isArray(p) && p.length === 3 && p.every((v) => Number.isFinite(v));
+  const built = d.venue ? parseHall(d.venue) : null;
   return {
+    ...(built && 'hall' in built && built.hall.model && { venue: built.hall }),
     name: String(d.name || 'Video').slice(0, 60),
     heard: String(d.heard || '').slice(0, 4000),
     said: readBrief(d.brief),
@@ -84,6 +88,22 @@ export function parseEventFile(input: unknown): EventFile | { error: string } {
 
 /** The filmed walk moved to the middle of the hall and kept inside its walls, so the preview never goes through one.
  *  The camera is held high: the walk was filmed in an empty place, and at phone height it would pass through the furniture. */
+type Size = NonNullable<EventFile['room']>;
+
+/**
+ * The room's size from the estimate and whatever was measured for real. One measured side puts the other right by the
+ * same amount, since the video gets the shape of a room better than its scale. The height stays as estimated.
+ */
+export function withMeasured(guess: Size, typed: Partial<Size>): Size {
+  const ratio = (side: 'width' | 'length') => ((typed[side] ?? 0) >= 1 ? typed[side]! / guess[side] : 1);
+  const two = (v: number) => Math.round(v * 100) / 100;
+  return {
+    width: typed.width ?? two(guess.width * ratio('length')),
+    length: typed.length ?? two(guess.length * ratio('width')),
+    height: typed.height ?? guess.height,
+  };
+}
+
 export function pathInHall(filmed: [V3, V3][], hall: HallSpec): [V3, V3][] {
   if (filmed.length < 2) return [];
   const { width, length, height } = hall.size;

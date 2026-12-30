@@ -69,9 +69,16 @@ export function planFromBrief(b: DesignBrief, currentHall: HallSpec | null): Pla
 
 /** A design from a video. North is the way the camera faced when the recording started, so the filmed room and path are
  *  in those directions. A hall turned to put its stage east or west has its width and length the other way round. */
-export function planFromVideo(b: DesignBrief, filmed: EventFile['filmed'], currentHall: HallSpec | null, look?: RoomLook): { plan: Plan; filmed: EventFile['filmed']; turn: number } | { error: string } {
+export function planFromVideo(b: DesignBrief, filmed: EventFile['filmed'], currentHall: HallSpec | null, look?: RoomLook, venue?: HallSpec): { plan: Plan; filmed: EventFile['filmed']; turn: number } | { error: string } {
   // a filmed room is a new one: north stays the way the camera faced, whatever the hall open before was turned to
   const open = b.hall ? null : currentHall;
+  if (b.hall && venue) {
+    // the room as built from the video stays as it is: it is not turned, so the stage goes on the side north faced
+    const plan = planFromBrief({ ...b, hall: undefined }, venue);
+    if ('error' in plan) return plan;
+    plan.items = keepInside(plan.items, plan.hall);
+    return { plan, filmed: pathInHall(filmed, plan.hall), turn: 0 };
+  }
   if (b.hall && look) {
     // the room as filmed, turned so that the wall asked for is the stage wall
     const side = b.entrance ? opposite(b.entrance) : (b.stage?.wall ?? (b.stage?.facing && opposite(b.stage.facing)) ?? 'north');
@@ -103,7 +110,7 @@ const CLEAR: Record<string, number> = { rangoli: 0.8, balloonArch: 0.3, toranGat
 const AT_DOOR = ['rangoli', 'brassLamps', 'urli', 'bananaPlants', 'balloonArch'];
 
 /** A filmed room is decorated within its own walls: what would stand out in the road comes in through the door. */
-function keepInside<T extends { typeId: string; pos: [number, number]; span?: [number, number] }>(items: T[], hall: HallSpec): T[] {
+export function keepInside<T extends { typeId: string; pos: [number, number]; span?: [number, number] }>(items: T[], hall: HallSpec): T[] {
   const half = [hall.size.width / 2, hall.size.length / 2];
   const small = Math.min(hall.size.width, hall.size.length) < 6;
   const kept = small ? items.filter((item) => !(AT_DOOR.includes(item.typeId) && item.pos[1] > 0)) : items;

@@ -3,7 +3,7 @@ import { useEditor } from '../scene/store';
 import { capital, opposite } from '../venue/compass';
 import type { HallSpec } from '../venue/hall';
 import type { DesignBrief } from './brief';
-import type { EventFile } from './eventFile';
+import { withMeasured, type EventFile } from './eventFile';
 import { THEMES, USUAL, type EventType, type Seating, type StageType, type ThemeName } from './generate';
 
 // "What I understood": everything heard in the video, shown to be corrected before anything is built. What was not
@@ -26,10 +26,13 @@ export function Review({ file, answered, onBuild, onCancel }: { file: EventFile;
   const said = file.said;
   const [draft, setDraft] = useState<Partial<DesignBrief>>({ ...said, ...answered });
   // a size typed in the chat wins over the estimate; the height stays as the video gave it
-  const [size, setSize] = useState(() => {
-    const known = file.room ?? (hall as HallSpec | null)?.size ?? { width: 16, length: 24, height: 6 };
-    return answered.hall ? { width: answered.hall.width, length: answered.hall.length, height: file.room?.height ?? 3 } : known;
-  });
+  const [typed, setTyped] = useState<Partial<NonNullable<EventFile['room']>>>(answered.hall ? { width: answered.hall.width, length: answered.hall.length } : {});
+  const [feet, setFeet] = useState(false);
+  const guess = file.room ?? (hall as HallSpec | null)?.size ?? { width: 16, length: 24, height: 6 };
+  // only an estimate of this room can be put right by one of its sides
+  const size = file.room ? withMeasured(guess, typed) : { ...guess, height: answered.hall ? 3 : guess.height, ...typed };
+  const unit = feet ? 0.3048 : 1;
+  const shown = (v: number) => Math.round((v / unit) * 100) / 100;
   const [keepHall, setKeepHall] = useState(!file.room && !answered.hall && !!hall);
   const usual = draft.event ? USUAL[draft.event] : undefined;
   const set = (patch: Partial<DesignBrief>) => setDraft({ ...draft, ...patch });
@@ -58,7 +61,7 @@ export function Review({ file, answered, onBuild, onCancel }: { file: EventFile;
     </label>
   );
 
-  const sizeOk = size.width >= 3 && size.width <= 80 && size.length >= 3 && size.length <= 80 && size.height >= 2.2 && size.height <= 15;
+  const sizeOk = !!file.venue || (size.width >= 3 && size.width <= 80 && size.length >= 3 && size.length <= 80 && size.height >= 2.2 && size.height <= 15);
   return (
     <div className="turn review">
       <p className="ask">Check the requirements from “{file.name}”, correct anything that is wrong, then build.</p>
@@ -110,17 +113,25 @@ export function Review({ file, answered, onBuild, onCancel }: { file: EventFile;
           <input type="checkbox" checked={keepHall} onChange={(e) => setKeepHall(e.target.checked)} /> Use the hall already open
         </label>
       )}
-      {!keepHall && (
+      {!keepHall && file.venue && (
+        <p className="muted">
+          Your room was built from the video: {file.venue.size.width} × {file.venue.size.length} m.
+        </p>
+      )}
+      {!keepHall && !file.venue && (
         <>
-          <p className="muted">{file.room ? 'Room size estimated from the video. Correct it if you know the real one.' : 'The video gave no room size. Type it.'}</p>
+          <p className="muted">{file.room ? 'Room size estimated from the video. If you have measured even one side, type it: the other side follows.' : 'The video gave no room size. Type it.'}</p>
           {file.unsure && !!file.room && <p className="warn">The video was hard to follow, so this size is probably wrong. Type the real one, or film again slowly.</p>}
+          <label className="check">
+            <input type="checkbox" checked={feet} onChange={(e) => setFeet(e.target.checked)} /> Type in feet
+          </label>
           <div className="minis">
             {(['width', 'length', 'height'] as const).map((k) => (
               <label className="mini" key={k}>
                 <span>
-                  {k[0].toUpperCase() + k.slice(1)} (m) · {Math.round(size[k] * 3.281)} ft
+                  {k[0].toUpperCase() + k.slice(1)} ({feet ? 'ft' : 'm'}) · {feet ? `${Math.round(size[k] * 100) / 100} m` : `${Math.round(size[k] / 0.3048)} ft`}
                 </span>
-                <input type="number" value={size[k]} onChange={(e) => setSize({ ...size, [k]: Number(e.target.value) })} />
+                <input type="number" value={shown(size[k])} onChange={(e) => setTyped({ ...typed, [k]: Number(e.target.value) * unit })} />
               </label>
             ))}
           </div>
@@ -131,7 +142,7 @@ export function Review({ file, answered, onBuild, onCancel }: { file: EventFile;
       <button
         className="next"
         disabled={!draft.event || (!keepHall && !sizeOk)}
-        onClick={() => onBuild({ ...draft, event: draft.event!, guests: draft.guests ?? 100, ...(!keepHall && { hall: size }) })}
+        onClick={() => onBuild({ ...draft, event: draft.event!, guests: draft.guests ?? 100, ...(!keepHall && { hall: { width: Math.round(size.width * 100) / 100, length: Math.round(size.length * 100) / 100, height: Math.round(size.height * 100) / 100 } }) })}
       >
         Build the design
       </button>{' '}

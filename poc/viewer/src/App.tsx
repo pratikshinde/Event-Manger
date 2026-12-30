@@ -1,6 +1,7 @@
 import { PhotoView } from './planner/PhotoView';
 import { useEffect } from 'react';
 import { Projects } from './account/Projects';
+import { AgentChat } from './agent/AgentChat';
 import { Inspector } from './editor/Inspector';
 import { Palette } from './editor/Palette';
 import { Toolbar } from './editor/Toolbar';
@@ -68,6 +69,7 @@ export default function App() {
       <Viewport />
       {!presenting && (selected || list) && <Inspector />}
       {!presenting && <Planner />}
+      {!presenting && <AgentChat />}
       {!presenting && <PhotoScanBar />}
       {!presenting && <PhotoView />}
       {!presenting && <Projects />}

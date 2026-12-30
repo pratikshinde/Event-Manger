@@ -5,8 +5,8 @@ import { fakeBrowser, loader } from './load.mjs';
 fakeBrowser();
 const load = await loader();
 await load('decor/index.ts');
-const { parseEventFile, pathInHall } = await load('planner/eventFile.ts');
-const { planFromBrief } = await load('planner/brief.ts');
+const { parseEventFile, pathInHall, withMeasured } = await load('planner/eventFile.ts');
+const { planFromBrief, planFromVideo } = await load('planner/brief.ts');
 const { parseHall } = await load('venue/hall.ts');
 const { buildStops } = await load('present/stops.ts');
 
@@ -52,4 +52,25 @@ test('a video design keeps the camera\'s directions: north is where it first loo
   const east = planFromVideo({ ...brief, stage: { wall: 'east' } }, filmed, null);
   assert.deepEqual([east.plan.hall.size.width, east.plan.hall.size.length], [12, 8]);
   assert.ok(east.filmed[1][0][2] < east.filmed[0][0][2], 'stage east: walking east goes towards the stage');
+});
+
+test('a room built from the video is kept as built and decorated inside its walls', () => {
+  const venue = { name: 'Your room', size: { width: 4.8, length: 6.2, height: 3.2 }, pillars: [{ x: 3, y: 3, size: 0.3 }], model: { textures: {}, parts: [{ t: 'box', at: [0, 1, 0], size: [1, 1, 1], color: '#ffffff' }], solids: [], lights: [] } };
+  const read = parseEventFile({ ...file, venue });
+  assert.equal(read.venue.model.parts.length, 1);
+  assert.equal(parseEventFile({ ...file, venue: { size: venue.size } }).venue, undefined, 'a room with nothing in it is not used');
+  const made = planFromVideo({ ...read.said, hall: read.room }, read.filmed, null, undefined, read.venue);
+  assert.equal(made.plan.hall.size.width, 4.8);
+  assert.equal(made.plan.hall.model.parts.length, 1);
+  assert.ok(made.plan.items.length > 0);
+  assert.ok(made.plan.items.every((i) => Math.abs(i.pos[0]) <= 2.4 && Math.abs(i.pos[1]) <= 3.1));
+});
+
+test('one measured side puts the other right, two are taken as typed', () => {
+  const guess = { width: 4, length: 5, height: 3 };
+  assert.deepEqual(withMeasured(guess, {}), guess);
+  assert.deepEqual(withMeasured(guess, { width: 4.8 }), { width: 4.8, length: 6, height: 3 });
+  assert.deepEqual(withMeasured(guess, { length: 4 }), { width: 3.2, length: 4, height: 3 });
+  assert.deepEqual(withMeasured(guess, { width: 4.6, length: 4.6, height: 3.2 }), { width: 4.6, length: 4.6, height: 3.2 });
+  assert.equal(withMeasured(guess, { width: 0 }).length, 5, 'an emptied box does not shrink the other side');
 });
